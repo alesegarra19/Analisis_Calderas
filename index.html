@@ -23,9 +23,11 @@
 
       <nav class="tabs-nav" aria-label="Módulos de análisis">
         <button class="tab-btn active" data-tab="tab-datos">1. Base y Depuración</button>
-        <button class="tab-btn" data-tab="tab-explorar">2. Explorador Global y Segmentado</button>
-        <button class="tab-btn" data-tab="tab-ranking">3. ¿Cuál es la Mejor Caldera?</button>
-        <button class="tab-btn" data-tab="tab-avanzada">4. Estadística Analítica (ANOVA / Corr.)</button>
+        <button class="tab-btn" data-tab="tab-explorar">2. Explorador y Descriptiva</button>
+        <button class="tab-btn" data-tab="tab-graficos">3. Gráficos Estadísticos</button>
+        <button class="tab-btn" data-tab="tab-ranking">4. ¿Cuál es la Mejor Caldera?</button>
+        <button class="tab-btn" data-tab="tab-avanzada">5. Estadística Analítica</button>
+        <button class="tab-btn" data-tab="tab-integral">6. Análisis Integral Calderas</button>
       </nav>
 
       <div class="header-actions">
@@ -308,11 +310,13 @@
               <h3 style="margin-top:0;">Boxplot Comparativo por Equipo</h3>
               <p style="font-size:12px; color:var(--muted); margin-top:-4px;">Muestra mediana, Q1-Q3, bigotes y valores atípicos para la variable elegida.</p>
               <div class="boxplot-box" id="boxplot-svg-wrap"></div>
+              <div class="chart-conclusion" id="conc-boxplot"></div>
             </div>
             <div class="panel">
-              <h3 style="margin-top:0;">Distribución (Histograma)</h3>
-              <p style="font-size:12px; color:var(--muted); margin-top:-4px;">Frecuencia de valores en los registros filtrados.</p>
+              <h3 style="margin-top:0;">Histograma y Polígono de Frecuencias</h3>
+              <p style="font-size:12px; color:var(--muted); margin-top:-4px;">Frecuencia por intervalos (barras) y polígono de frecuencias superpuesto (línea).</p>
               <div class="chart-box"><canvas id="hist-chart"></canvas></div>
+              <div class="chart-conclusion" id="conc-hist"></div>
             </div>
           </div>
 
@@ -320,6 +324,7 @@
             <h3 style="margin-top:0;">Serie Temporal por Equipo</h3>
             <p style="font-size:12px; color:var(--muted); margin-top:-4px;">Evolución cronológica de la variable seleccionada.</p>
             <div class="chart-box"><canvas id="time-chart"></canvas></div>
+            <div class="chart-conclusion" id="conc-time"></div>
           </div>
         </div>
       </div>
@@ -369,6 +374,7 @@
           </div>
           <div class="chart-box"><canvas id="single-rank-chart"></canvas></div>
         </div>
+        <div class="chart-conclusion" id="conc-single-rank"></div>
       </div>
 
       <!-- Modo 2: Multi-Criterio -->
@@ -394,6 +400,72 @@
             <table id="multi-rank-table"></table>
           </div>
           <div class="chart-box"><canvas id="radar-chart"></canvas></div>
+        </div>
+        <div class="chart-conclusion" id="conc-radar"></div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- TAB 3 (NUEVA): GRÁFICOS ESTADÍSTICOS COMPLETOS            -->
+    <!-- ========================================================= -->
+    <section class="section tab-panel" id="tab-graficos">
+      <div class="section-head">
+        <div>
+          <h2>Galería Completa de Gráficos Estadísticos</h2>
+          <p>Todos los gráficos analíticos sobre tu selección actual, cada uno con su conclusión estadística automática.</p>
+        </div>
+        <div style="display:flex; gap:10px; align-items:end; flex-wrap:wrap;">
+          <div>
+            <label class="field-label" for="gfx-var" style="margin-top:0;">Variable a graficar</label>
+            <select id="gfx-var" style="min-width:200px;"></select>
+          </div>
+          <div>
+            <label class="field-label" for="gfx-min" style="margin-top:0;">Límite Inferior Óptimo</label>
+            <input type="number" id="gfx-min" value="10.5" step="0.1" style="width:110px;">
+          </div>
+          <div>
+            <label class="field-label" for="gfx-max" style="margin-top:0;">Límite Superior Óptimo</label>
+            <input type="number" id="gfx-max" value="11.5" step="0.1" style="width:110px;">
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2" style="margin-bottom:18px;">
+        <div class="panel">
+          <h3 style="margin-top:0;">1. Histograma + Polígono de Frecuencias</h3>
+          <div class="chart-box"><canvas id="gfx-poly-chart"></canvas></div>
+          <div class="chart-conclusion" id="conc-gfx-poly"></div>
+        </div>
+        <div class="panel">
+          <h3 style="margin-top:0;">2. Ojiva (Frecuencia Acumulada Porcentual %)</h3>
+          <div class="chart-box"><canvas id="gfx-ogive-chart"></canvas></div>
+          <div class="chart-conclusion" id="conc-gfx-ogive"></div>
+        </div>
+      </div>
+
+      <div class="grid-2" style="margin-bottom:18px;">
+        <div class="panel">
+          <h3 style="margin-top:0;">3. Comparación de Medias e Intervalo (±1 DE) por Equipo</h3>
+          <div class="chart-box"><canvas id="gfx-means-chart"></canvas></div>
+          <div class="chart-conclusion" id="conc-gfx-means"></div>
+        </div>
+        <div class="panel">
+          <h3 style="margin-top:0;">4. Cumplimiento de Rango Óptimo (% Dentro vs Fuera)</h3>
+          <div class="chart-box"><canvas id="gfx-compliance-chart"></canvas></div>
+          <div class="chart-conclusion" id="conc-gfx-compliance"></div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="panel">
+          <h3 style="margin-top:0;">5. Carta de Control Estadístico (Media ± 2σ y ± 3σ)</h3>
+          <div class="chart-box"><canvas id="gfx-control-chart"></canvas></div>
+          <div class="chart-conclusion" id="conc-gfx-control"></div>
+        </div>
+        <div class="panel">
+          <h3 style="margin-top:0;">6. Diagrama de Pareto (Frecuencia de Registros por Equipo)</h3>
+          <div class="chart-box"><canvas id="gfx-pareto-chart"></canvas></div>
+          <div class="chart-conclusion" id="conc-gfx-pareto"></div>
         </div>
       </div>
     </section>
@@ -455,8 +527,45 @@
           </div>
           <div id="reg-stats" class="note-box" style="margin-bottom:10px;"></div>
           <div class="chart-box"><canvas id="scatter-chart"></canvas></div>
+          <div class="chart-conclusion" id="conc-scatter"></div>
         </div>
       </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- TAB 6 (NUEVA): ANÁLISIS INTEGRAL DE CALDERAS              -->
+    <!-- ========================================================= -->
+    <section class="section tab-panel" id="tab-integral">
+      <div class="section-head">
+        <div>
+          <h2>Análisis Integral de Calderas y Diagnóstico Químico-Operativo</h2>
+          <p>Consolidado completo por caldera/equipo, variabilidad (%CV), detección de riesgos operativos y conclusiones listas para tu informe.</p>
+        </div>
+      </div>
+
+      <div class="panel" style="margin-bottom:18px;">
+        <h3 style="margin-top:0;">Tabla Maestra Comparativa por Caldera / Equipo (Media · Mediana · %CV)</h3>
+        <div class="table-wrap" style="max-height:380px;">
+          <table id="integral-master-table"></table>
+        </div>
+        <div class="chart-conclusion" id="conc-integral-master"></div>
+      </div>
+
+      <div class="grid-2" style="margin-bottom:18px;">
+        <div class="panel">
+          <h3 style="margin-top:0;">Estabilidad Operativa Comparada (%CV por Variable Clave)</h3>
+          <div class="chart-box"><canvas id="integral-cv-chart"></canvas></div>
+          <div class="chart-conclusion" id="conc-integral-cv"></div>
+        </div>
+        <div class="panel">
+          <h3 style="margin-top:0;">Intensidad de Purgas vs Conductividad Promedio</h3>
+          <div class="chart-box"><canvas id="integral-purga-chart"></canvas></div>
+          <div class="chart-conclusion" id="conc-integral-purga"></div>
+        </div>
+      </div>
+
+      <h3 style="margin:0 0 12px;">Diagnóstico Individual y Conclusiones por Caldera / Equipo</h3>
+      <div class="grid-3" id="integral-cards"></div>
     </section>
   </main>
 </body>
