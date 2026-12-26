@@ -51,6 +51,64 @@
       </div>
     </section>
 
+    <!-- Barra de Segmentación y Filtros Globales (Aplica a Explorador, Ranking y Estadística) -->
+    <section class="global-filter-bar" id="global-filter-bar">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
+        <div>
+          <strong style="font-size:14px;">🎛 Segmentación y Filtros Libres</strong>
+          <span id="global-filter-count" class="chip" style="margin-left:8px;">Mostrando 0 de 0 registros</span>
+        </div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button class="btn btn-outline btn-sm" id="btn-filter-only-calderas">Solo Calderas</button>
+          <button class="btn btn-outline btn-sm" id="btn-filter-all">Seleccionar Todo</button>
+          <button class="btn btn-outline btn-sm" id="btn-clear-filters">Limpiar Filtros</button>
+        </div>
+      </div>
+
+      <div class="filter-grid">
+        <div>
+          <label class="field-label" style="margin-top:0;">Segmento 1: <span id="lbl-cat1">Destino de Agua</span></label>
+          <div class="check-list" id="flt-dest-list" style="max-height:115px;"></div>
+        </div>
+        <div>
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <label class="field-label" style="margin-top:0;">Segmento 2: <span id="lbl-cat2">Calderas / Equipos</span></label>
+            <div style="display:flex; gap:4px;">
+              <button class="btn btn-outline btn-sm" id="btn-eq-all" style="padding:2px 7px; font-size:10.5px;">Todos</button>
+              <button class="btn btn-outline btn-sm" id="btn-eq-none" style="padding:2px 7px; font-size:10.5px;">Ninguno</button>
+            </div>
+          </div>
+          <div class="check-list" id="flt-equip-list" style="max-height:115px;"></div>
+        </div>
+        <div>
+          <label class="field-label" style="margin-top:0;">Rango de Años</label>
+          <div class="grid-2" style="gap:6px;">
+            <div>
+              <small style="font-size:10.5px; color:var(--muted);">Desde año</small>
+              <input type="number" id="flt-year-from" placeholder="Ej: 2024" step="1">
+            </div>
+            <div>
+              <small style="font-size:10.5px; color:var(--muted);">Hasta año</small>
+              <input type="number" id="flt-year-to" placeholder="Ej: 2025" step="1">
+            </div>
+          </div>
+        </div>
+        <div>
+          <label class="field-label" style="margin-top:0;">Rango de Fechas (Opcional)</label>
+          <div class="grid-2" style="gap:6px;">
+            <div>
+              <small style="font-size:10.5px; color:var(--muted);">Desde</small>
+              <input type="date" id="exp-date-from">
+            </div>
+            <div>
+              <small style="font-size:10.5px; color:var(--muted);">Hasta</small>
+              <input type="date" id="exp-date-to">
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- ========================================================= -->
     <!-- TAB 1: BASE CRUDA, DEPURACIÓN, NAs, OUTLIERS E IMPUTACIÓN -->
     <!-- ========================================================= -->
@@ -86,12 +144,20 @@
             <label class="field-label" for="custom-na-tokens">Otros tokens (separados por coma)</label>
             <input type="text" id="custom-na-tokens" placeholder="Ej: -, S/D, error, 9999">
 
-            <div style="margin-top:10px; display:grid; gap:6px; font-size:12px;">
+            <div style="margin-top:10px; display:grid; gap:5px; font-size:12px;">
               <label><input type="checkbox" id="chk-trim" checked> Recortar espacios extra en textos (ej. <i>"Alimentacion Calderas "</i>)</label>
               <label><input type="checkbox" id="chk-negatives" checked> Convertir valores negativos (&lt; 0) en NAs</label>
-              <label><input type="checkbox" id="chk-ph-bounds" checked> Convertir pH fuera de rango físico [0, 14] en NAs</label>
               <label><input type="checkbox" id="chk-dedup"> Eliminar filas exactamente duplicadas</label>
             </div>
+
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-top:10px;">
+              <label class="field-label" style="margin:0;">Límites válidos por variable (fuera → NA)</label>
+              <div style="display:flex; gap:4px;">
+                <button class="btn btn-outline btn-sm" id="btn-suggest-bounds" style="padding:2px 7px; font-size:10.5px;">Sugerir</button>
+                <button class="btn btn-outline btn-sm" id="btn-clear-bounds" style="padding:2px 7px; font-size:10.5px;">Limpiar</button>
+              </div>
+            </div>
+            <div class="bounds-grid" id="na-bounds-list"></div>
           </div>
           <div style="margin-top:14px; display:flex; gap:8px;">
             <button class="btn" style="flex:1;" id="btn-apply-na">Aplicar Conversión a NAs</button>
@@ -218,39 +284,15 @@
       <div class="section-head">
         <div>
           <h2>Explorador Global y Segmentado</h2>
-          <p>Analiza toda la base junta o segmenta por Destino de Agua, Equipo/Caldera y Rango de Fechas.</p>
+          <p>Analiza los registros filtrados arriba (toda la base o las calderas/años que hayas elegido).</p>
+        </div>
+        <div style="min-width:240px;">
+          <label class="field-label" for="exp-var" style="margin-top:0;">Variable numérica principal para gráficos</label>
+          <select id="exp-var"></select>
         </div>
       </div>
 
-      <div class="explorer-layout">
-        <!-- Filtros laterales -->
-        <aside class="panel">
-          <div style="display:flex; justify-content:space-between; align-items:center;">
-            <h3 style="margin:0;">⌕ Filtros de Segmentación</h3>
-            <button class="btn btn-outline btn-sm" id="btn-clear-filters">Limpiar</button>
-          </div>
-
-          <label class="field-label" for="exp-cat1">Segmento 1 (<span id="lbl-cat1">Destino de Agua</span>)</label>
-          <select id="exp-cat1"><option value="">Todos (Análisis Global)</option></select>
-
-          <label class="field-label">Segmento 2 (<span id="lbl-cat2">Descripcion equipo</span>)</label>
-          <div style="display:flex; gap:6px; margin-bottom:4px;">
-            <button class="btn btn-outline btn-sm" id="btn-eq-all" style="flex:1;">Todos</button>
-            <button class="btn btn-outline btn-sm" id="btn-eq-none" style="flex:1;">Ninguno</button>
-          </div>
-          <div class="check-list" id="exp-cat2-list"></div>
-
-          <label class="field-label" for="exp-date-from">Fecha desde</label>
-          <input type="date" id="exp-date-from">
-
-          <label class="field-label" for="exp-date-to">Fecha hasta</label>
-          <input type="date" id="exp-date-to">
-
-          <label class="field-label" for="exp-var">Variable numérica principal</label>
-          <select id="exp-var"></select>
-        </aside>
-
-        <!-- Panel principal de resultados -->
+      <div>
         <div>
           <div class="kpi-grid" id="exp-kpis"></div>
 
@@ -293,8 +335,6 @@
           <p>Evalúa por un parámetro individual o construye un Índice Multi-Criterio ponderado con todas las combinaciones posibles.</p>
         </div>
         <div style="display:flex; gap:8px; align-items:center;">
-          <label style="font-size:12px; font-weight:700;">Filtrar Destino:</label>
-          <select id="rank-destino" style="width:auto;"></select>
           <label style="font-size:12px; font-weight:700;">Agrupar por:</label>
           <select id="rank-groupby" style="width:auto;"></select>
         </div>
@@ -365,11 +405,7 @@
       <div class="section-head">
         <div>
           <h2>Estadística Analítica Avanzada</h2>
-          <p>Pruebas de hipótesis (ANOVA y Kruskal-Wallis), matriz de correlaciones (Pearson / Spearman) y regresión lineal simple.</p>
-        </div>
-        <div style="display:flex; gap:8px; align-items:center;">
-          <label style="font-size:12px; font-weight:700;">Segmento Destino:</label>
-          <select id="adv-destino" style="width:auto;"></select>
+          <p>Pruebas de hipótesis (ANOVA y Kruskal-Wallis), matriz de correlaciones (Pearson / Spearman) y regresión lineal sobre tu selección actual.</p>
         </div>
       </div>
 
