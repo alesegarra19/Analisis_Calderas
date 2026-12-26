@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Calderas Analytics | Depuración, Estadística y Ranking Multi-Criterio</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <script defer src="vendor/chart.umd.js"></script>
+  <!-- SheetJS para leer archivos Excel (.xlsx/.xls) directamente en el navegador -->
+  <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script defer src="data/ejemplo_calderas.js"></script>
+  <script defer src="js/dataEngine.js"></script>
+  <script defer src="js/statsEngine.js"></script>
+  <script defer src="js/app.js"></script>
+</head>
+<body>
+  <header class="header">
+    <div class="header-inner">
+      <div class="brand">
+        <span class="brand-icon">⚗</span>
+        <span>Calderas <b>Analytics</b><small>ESTADÍSTICA ANALÍTICA Y CALIDAD DE AGUA</small></span>
+      </div>
+
+      <nav class="tabs-nav" aria-label="Módulos de análisis">
+        <button class="tab-btn active" data-tab="tab-datos">1. Base y Depuración</button>
+        <button class="tab-btn" data-tab="tab-explorar">2. Explorador Global y Segmentado</button>
+        <button class="tab-btn" data-tab="tab-ranking">3. ¿Cuál es la Mejor Caldera?</button>
+        <button class="tab-btn" data-tab="tab-avanzada">4. Estadística Analítica (ANOVA / Corr.)</button>
+      </nav>
+
+      <div class="header-actions">
+        <span id="pipeline-status" class="status-pill status-raw">🟡 Base Cruda (Sin depurar)</span>
+        <button class="btn btn-outline btn-sm" id="btn-restore-raw" title="Volver exactamente a los datos originales subidos">↺ Restaurar Cruda</button>
+        <button class="btn btn-sm" id="btn-export-csv">⬇ Exportar CSV</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <!-- Barra de Carga de Archivos -->
+    <section class="upload-bar" id="drop-zone">
+      <div class="upload-info">
+        <strong id="dataset-title">Cargando base de ejemplo...</strong>
+        <span id="dataset-subtitle">Puedes subir cualquier archivo Excel (.xlsx, .xls) o CSV delimitado por comas (.csv)</span>
+      </div>
+      <div class="upload-controls">
+        <select id="sheet-select" style="width:auto; display:none;" title="Seleccionar hoja de Excel"></select>
+        <input type="file" id="file-input" accept=".xlsx,.xls,.csv,.txt" hidden>
+        <button class="btn" id="btn-upload">📂 Subir Excel o CSV</button>
+        <button class="btn btn-outline" id="btn-load-sample">⟲ Cargar Ejemplo</button>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- TAB 1: BASE CRUDA, DEPURACIÓN, NAs, OUTLIERS E IMPUTACIÓN -->
+    <!-- ========================================================= -->
+    <section class="section tab-panel active" id="tab-datos">
+      <div class="section-head">
+        <div>
+          <h2>Flujo de Calidad de Datos: Cruda → NAs → Outliers → Imputación</h2>
+          <p>Al inicio ves tu base <b>tal cual se subió</b>. Decide paso a paso si depurar, qué convertir en NAs, cómo tratar outliers e imputar (o volver a imputar).</p>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn btn-outline" id="btn-keep-raw">Trabajar con Base Cruda (Sin depurar)</button>
+          <button class="btn btn-ok" id="btn-run-all-auto">⚡ Depuración Rápida Recomendada</button>
+        </div>
+      </div>
+
+      <!-- KPIs de Auditoría Cruda -->
+      <div class="kpi-grid" id="audit-kpis"></div>
+
+      <div id="audit-alert" class="note-box warn"></div>
+
+      <!-- 3 Pasos Interactivos -->
+      <div class="pipeline-steps">
+        <!-- PASO A: NAs -->
+        <div class="step-card">
+          <div>
+            <span class="step-badge">PASO 1 · CONVERSIÓN A NAs</span>
+            <h3>¿Qué datos convertir en NAs?</h3>
+            <p class="desc">Selecciona textos faltantes y valores físicamente imposibles para transformarlos en <code>NA</code>.</p>
+
+            <label class="field-label">Tokens detectados para convertir en NA</label>
+            <div class="check-list" id="na-tokens-list" style="max-height:110px;"></div>
+
+            <label class="field-label" for="custom-na-tokens">Otros tokens (separados por coma)</label>
+            <input type="text" id="custom-na-tokens" placeholder="Ej: -, S/D, error, 9999">
+
+            <div style="margin-top:10px; display:grid; gap:6px; font-size:12px;">
+              <label><input type="checkbox" id="chk-trim" checked> Recortar espacios extra en textos (ej. <i>"Alimentacion Calderas "</i>)</label>
+              <label><input type="checkbox" id="chk-negatives" checked> Convertir valores negativos (&lt; 0) en NAs</label>
+              <label><input type="checkbox" id="chk-ph-bounds" checked> Convertir pH fuera de rango físico [0, 14] en NAs</label>
+              <label><input type="checkbox" id="chk-dedup"> Eliminar filas exactamente duplicadas</label>
+            </div>
+          </div>
+          <div style="margin-top:14px; display:flex; gap:8px;">
+            <button class="btn" style="flex:1;" id="btn-apply-na">Aplicar Conversión a NAs</button>
+          </div>
+        </div>
+
+        <!-- PASO B: OUTLIERS -->
+        <div class="step-card">
+          <div>
+            <span class="step-badge">PASO 2 · OUTLIERS (ATÍPICOS)</span>
+            <h3>Detectar, Poner o Quitar Outliers</h3>
+            <p class="desc">Identifica valores extremos de forma global o segmentada por destino/equipo.</p>
+
+            <label class="field-label" for="outlier-method">Método estadístico</label>
+            <select id="outlier-method">
+              <option value="iqr">IQR de Tukey (Q1 - k·RIC, Q3 + k·RIC)</option>
+              <option value="mad">MAD / Z-Score Modificado (Robusto a extremos)</option>
+              <option value="zscore">Z-Score Clásico (Media ± k·DE)</option>
+              <option value="percentile">Percentiles (Recorte P_k a P_{100-k})</option>
+            </select>
+
+            <div class="grid-2" style="gap:8px;">
+              <div>
+                <label class="field-label" for="outlier-param">Umbral / k</label>
+                <input type="number" id="outlier-param" value="1.5" step="0.1" min="0.5">
+              </div>
+              <div>
+                <label class="field-label" for="outlier-group">Evaluar por grupo</label>
+                <select id="outlier-group"></select>
+              </div>
+            </div>
+
+            <label class="field-label" for="outlier-action">¿Qué hacer con los outliers?</label>
+            <select id="outlier-action">
+              <option value="mark">Solo marcar / resaltar (mantener valores)</option>
+              <option value="to_na">Convertir outliers en NAs (para imputar o excluir)</option>
+              <option value="winsorize">Winsorizar (recortar al límite Q1/Q3 o umbral)</option>
+              <option value="remove_rows">Eliminar filas con outliers</option>
+            </select>
+
+            <div id="outlier-summary" class="note-box" style="margin-top:10px; font-size:11.5px;">
+              Aún no se ha ejecutado la detección de outliers.
+            </div>
+          </div>
+          <div style="margin-top:10px; display:flex; gap:8px; flex-wrap:wrap;">
+            <button class="btn" style="flex:1;" id="btn-apply-outliers">Aplicar Outliers</button>
+            <button class="btn btn-outline btn-sm" id="btn-undo-outliers" title="Quitar regla de outliers y volver al paso 1">Quitar Outliers</button>
+          </div>
+        </div>
+
+        <!-- PASO C: IMPUTACIÓN -->
+        <div class="step-card">
+          <div>
+            <span class="step-badge">PASO 3 · IMPUTACIÓN DE NAs</span>
+            <h3>¿Imputamos ya o no?</h3>
+            <p class="desc">Rellena los NAs o déjalos como faltantes. Puedes volver a imputar con otro método cuando quieras.</p>
+
+            <label class="field-label" for="impute-method">Método de imputación</label>
+            <select id="impute-method">
+              <option value="none">No imputar (trabajar con NAs reales)</option>
+              <option value="median">Mediana (Recomendada si hay asimetría)</option>
+              <option value="mean">Media aritmética</option>
+              <option value="locf">Serie Temporal / LOCF (valor más cercano por fecha)</option>
+              <option value="mode">Moda (valor más frecuente)</option>
+              <option value="zero">Cero (0)</option>
+            </select>
+
+            <label class="field-label" for="impute-group">Agrupar imputación por</label>
+            <select id="impute-group"></select>
+
+            <div id="impute-summary" class="note-box" style="margin-top:10px; font-size:11.5px;">
+              Estado actual: sin imputación aplicada.
+            </div>
+          </div>
+          <div style="margin-top:10px; display:flex; gap:8px; flex-wrap:wrap;">
+            <button class="btn btn-ok" style="flex:1;" id="btn-apply-impute">Imputar / Volver a Imputar</button>
+            <button class="btn btn-outline btn-sm" id="btn-undo-impute">Quitar Imputación</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Resumen de NAs por columna y Outliers detectados -->
+      <div class="grid-2" style="margin-bottom:18px;">
+        <div class="panel">
+          <h3 style="margin-top:0;">Resumen de NAs por Columna</h3>
+          <div class="table-wrap" style="max-height:240px;">
+            <table id="na-summary-table"></table>
+          </div>
+        </div>
+        <div class="panel">
+          <h3 style="margin-top:0;">Outliers Detectados (<span id="outlier-count-badge">0</span>)</h3>
+          <div class="table-wrap" style="max-height:240px;">
+            <table id="outlier-list-table"></table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Vista previa de la tabla actual -->
+      <div class="panel">
+        <div class="section-head" style="margin-bottom:10px;">
+          <div>
+            <h3 style="margin:0;">Vista Previa de la Base de Datos (<span id="preview-mode-label">Cruda</span>)</h3>
+            <p>Rojo = Outlier detectado · Verde = Valor imputado · Gris = NA</p>
+          </div>
+          <input type="text" id="table-search" placeholder="Buscar equipo, destino, fecha..." style="max-width:260px;">
+        </div>
+        <div class="table-wrap">
+          <table id="data-preview-table"></table>
+        </div>
+        <div class="pagination">
+          <span id="preview-info"></span>
+          <div style="display:flex; gap:8px;">
+            <button class="btn btn-outline btn-sm" id="prev-page">← Anterior</button>
+            <button class="btn btn-outline btn-sm" id="next-page">Siguiente →</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- TAB 2: EXPLORADOR GLOBAL Y SEGMENTADO                     -->
+    <!-- ========================================================= -->
+    <section class="section tab-panel" id="tab-explorar">
+      <div class="section-head">
+        <div>
+          <h2>Explorador Global y Segmentado</h2>
+          <p>Analiza toda la base junta o segmenta por Destino de Agua, Equipo/Caldera y Rango de Fechas.</p>
+        </div>
+      </div>
+
+      <div class="explorer-layout">
+        <!-- Filtros laterales -->
+        <aside class="panel">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <h3 style="margin:0;">⌕ Filtros de Segmentación</h3>
+            <button class="btn btn-outline btn-sm" id="btn-clear-filters">Limpiar</button>
+          </div>
+
+          <label class="field-label" for="exp-cat1">Segmento 1 (<span id="lbl-cat1">Destino de Agua</span>)</label>
+          <select id="exp-cat1"><option value="">Todos (Análisis Global)</option></select>
+
+          <label class="field-label">Segmento 2 (<span id="lbl-cat2">Descripcion equipo</span>)</label>
+          <div style="display:flex; gap:6px; margin-bottom:4px;">
+            <button class="btn btn-outline btn-sm" id="btn-eq-all" style="flex:1;">Todos</button>
+            <button class="btn btn-outline btn-sm" id="btn-eq-none" style="flex:1;">Ninguno</button>
+          </div>
+          <div class="check-list" id="exp-cat2-list"></div>
+
+          <label class="field-label" for="exp-date-from">Fecha desde</label>
+          <input type="date" id="exp-date-from">
+
+          <label class="field-label" for="exp-date-to">Fecha hasta</label>
+          <input type="date" id="exp-date-to">
+
+          <label class="field-label" for="exp-var">Variable numérica principal</label>
+          <select id="exp-var"></select>
+        </aside>
+
+        <!-- Panel principal de resultados -->
+        <div>
+          <div class="kpi-grid" id="exp-kpis"></div>
+
+          <div class="panel" style="margin-bottom:18px;">
+            <h3 style="margin-top:0;">Estadísticos Descriptivos Completos (Selección Actual)</h3>
+            <div class="table-wrap" style="max-height:340px;">
+              <table id="desc-stats-table"></table>
+            </div>
+          </div>
+
+          <div class="grid-2" style="margin-bottom:18px;">
+            <div class="panel">
+              <h3 style="margin-top:0;">Boxplot Comparativo por Equipo</h3>
+              <p style="font-size:12px; color:var(--muted); margin-top:-4px;">Muestra mediana, Q1-Q3, bigotes y valores atípicos para la variable elegida.</p>
+              <div class="boxplot-box" id="boxplot-svg-wrap"></div>
+            </div>
+            <div class="panel">
+              <h3 style="margin-top:0;">Distribución (Histograma)</h3>
+              <p style="font-size:12px; color:var(--muted); margin-top:-4px;">Frecuencia de valores en los registros filtrados.</p>
+              <div class="chart-box"><canvas id="hist-chart"></canvas></div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <h3 style="margin-top:0;">Serie Temporal por Equipo</h3>
+            <p style="font-size:12px; color:var(--muted); margin-top:-4px;">Evolución cronológica de la variable seleccionada.</p>
+            <div class="chart-box"><canvas id="time-chart"></canvas></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- TAB 3: ¿CUÁL ES LA MEJOR CALDERA / EQUIPO?                -->
+    <!-- ========================================================= -->
+    <section class="section tab-panel" id="tab-ranking">
+      <div class="section-head">
+        <div>
+          <h2>¿Cuál es la Mejor Caldera / Equipo?</h2>
+          <p>Evalúa por un parámetro individual o construye un Índice Multi-Criterio ponderado con todas las combinaciones posibles.</p>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <label style="font-size:12px; font-weight:700;">Filtrar Destino:</label>
+          <select id="rank-destino" style="width:auto;"></select>
+          <label style="font-size:12px; font-weight:700;">Agrupar por:</label>
+          <select id="rank-groupby" style="width:auto;"></select>
+        </div>
+      </div>
+
+      <!-- Modo 1: Por parámetro individual -->
+      <div class="panel" style="margin-bottom:18px;">
+        <h3 style="margin-top:0;">Opción A: Mejor Equipo según un Parámetro Específico</h3>
+        <div class="grid-3" style="align-items:end;">
+          <div>
+            <label class="field-label" for="single-var">Variable a evaluar</label>
+            <select id="single-var"></select>
+          </div>
+          <div>
+            <label class="field-label" for="single-mode">Criterio de "Mejor"</label>
+            <select id="single-mode">
+              <option value="min">Menor promedio (ej. menor dureza, sílice o purgas)</option>
+              <option value="max">Mayor promedio</option>
+              <option value="stability">Mayor estabilidad (menor Coeficiente de Variación %CV)</option>
+              <option value="target">Más cercano a un valor objetivo</option>
+              <option value="range">Mayor % de mediciones dentro de rango óptimo</option>
+            </select>
+          </div>
+          <div id="single-extra-inputs" style="display:flex; gap:8px;"></div>
+        </div>
+
+        <div class="podium" id="single-podium"></div>
+
+        <div class="grid-2" style="margin-top:14px;">
+          <div class="table-wrap" style="max-height:300px;">
+            <table id="single-rank-table"></table>
+          </div>
+          <div class="chart-box"><canvas id="single-rank-chart"></canvas></div>
+        </div>
+      </div>
+
+      <!-- Modo 2: Multi-Criterio -->
+      <div class="panel">
+        <div class="section-head" style="margin-bottom:12px;">
+          <div>
+            <h3 style="margin:0;">Opción B: Mejor Caldera Multi-Criterio (Índice Ponderado 0–100)</h3>
+            <p>Combina múltiples variables (ej. pH en rango + menor Dureza + menor Conductividad + Sulfito óptimo + estabilidad).</p>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button class="btn btn-outline btn-sm" id="btn-preset-calderas">Plantilla: Calidad Calderas</button>
+            <button class="btn btn-outline btn-sm" id="btn-preset-estabilidad">Plantilla: Estabilidad (%CV)</button>
+            <button class="btn btn-sm" id="btn-calc-multi">Calcular Ranking Global</button>
+          </div>
+        </div>
+
+        <div style="border:1px solid var(--line); border-radius:10px; overflow:hidden; margin-bottom:16px;" id="criteria-builder"></div>
+
+        <div id="multi-conclusion" class="note-box ok"></div>
+
+        <div class="grid-2" style="margin-top:14px;">
+          <div class="table-wrap" style="max-height:340px;">
+            <table id="multi-rank-table"></table>
+          </div>
+          <div class="chart-box"><canvas id="radar-chart"></canvas></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- TAB 4: ESTADÍSTICA ANALÍTICA AVANZADA                     -->
+    <!-- ========================================================= -->
+    <section class="section tab-panel" id="tab-avanzada">
+      <div class="section-head">
+        <div>
+          <h2>Estadística Analítica Avanzada</h2>
+          <p>Pruebas de hipótesis (ANOVA y Kruskal-Wallis), matriz de correlaciones (Pearson / Spearman) y regresión lineal simple.</p>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <label style="font-size:12px; font-weight:700;">Segmento Destino:</label>
+          <select id="adv-destino" style="width:auto;"></select>
+        </div>
+      </div>
+
+      <!-- ANOVA + Kruskal-Wallis -->
+      <div class="panel" style="margin-bottom:18px;">
+        <h3 style="margin-top:0;">Comparación Estadística entre Grupos (ANOVA de 1 vía y Kruskal-Wallis)</h3>
+        <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:end; margin-bottom:14px;">
+          <div style="min-width:220px;">
+            <label class="field-label" for="adv-var">Variable dependiente</label>
+            <select id="adv-var"></select>
+          </div>
+          <div style="min-width:220px;">
+            <label class="field-label" for="adv-group">Factor de agrupación</label>
+            <select id="adv-group"></select>
+          </div>
+        </div>
+        <div class="kpi-grid" id="anova-kpis"></div>
+        <div id="anova-conclusion" class="note-box"></div>
+      </div>
+
+      <!-- Correlación y Regresión -->
+      <div class="grid-2">
+        <div class="panel">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+            <h3 style="margin:0;">Matriz de Correlación</h3>
+            <select id="corr-type" style="width:auto;">
+              <option value="pearson">Pearson (r - lineal)</option>
+              <option value="spearman">Spearman (ρ - monótona/robusta)</option>
+            </select>
+          </div>
+          <div class="table-wrap" style="max-height:380px;">
+            <table id="corr-matrix-table"></table>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h3 style="margin-top:0;">Dispersión y Regresión Lineal Simple</h3>
+          <div class="grid-2" style="gap:10px; margin-bottom:10px;">
+            <div>
+              <label class="field-label" for="reg-x">Variable X (Independiente)</label>
+              <select id="reg-x"></select>
+            </div>
+            <div>
+              <label class="field-label" for="reg-y">Variable Y (Dependiente)</label>
+              <select id="reg-y"></select>
+            </div>
+          </div>
+          <div id="reg-stats" class="note-box" style="margin-bottom:10px;"></div>
+          <div class="chart-box"><canvas id="scatter-chart"></canvas></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
