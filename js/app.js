@@ -170,6 +170,7 @@
     // Selectores numéricos
     const numOpts = state.numCols.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
     $("exp-var").innerHTML = numOpts;
+    $("gfx-var").innerHTML = numOpts;
     $("single-var").innerHTML = numOpts;
     $("adv-var").innerHTML = numOpts;
     $("reg-x").innerHTML = numOpts;
@@ -698,11 +699,23 @@
 
     svg += `</svg>`;
     wrap.innerHTML = svg;
+
+    // Conclusión automática del Boxplot
+    const medSorted = entries.map(([name, arr]) => ({ name, s: StatsEngine.descriptiveStats(arr) }))
+      .sort((a, b) => (b.s.median ?? 0) - (a.s.median ?? 0));
+    const highest = medSorted[0];
+    const lowest = medSorted[medSorted.length - 1];
+    const mostVar = [...medSorted].sort((a, b) => (b.s.iqr ?? 0) - (a.s.iqr ?? 0))[0];
+    const leastVar = [...medSorted].sort((a, b) => (a.s.iqr ?? 0) - (b.s.iqr ?? 0))[0];
+    $("conc-boxplot").innerHTML = `<strong>Conclusión (Boxplot):</strong> Entre ${entries.length} equipos analizados para <b>${escapeHtml(varName)}</b>, la mediana más alta corresponde a <b>${escapeHtml(highest.name)}</b> (${fmt(highest.s.median)}) y la más baja a <b>${escapeHtml(lowest.name)}</b> (${fmt(lowest.s.median)}). La mayor dispersión intercuartílica (RIC) se observa en <b>${escapeHtml(mostVar.name)}</b> (RIC=${fmt(mostVar.s.iqr)}), mientras que <b>${escapeHtml(leastVar.name)}</b> presenta la distribución más compacta (RIC=${fmt(leastVar.s.iqr)}).`;
   }
 
   function renderHistogram(vals, varName) {
     destroyChart("hist");
-    if (!vals.length) return;
+    if (!vals.length) {
+      $("conc-hist").textContent = "Sin datos numéricos suficientes para construir el histograma.";
+      return;
+    }
     const bins = Math.min(18, Math.max(6, Math.ceil(Math.sqrt(vals.length))));
     const min = Math.min(...vals);
     const max = Math.max(...vals);
@@ -714,23 +727,40 @@
       if (b >= bins) b = bins - 1;
       counts[b]++;
     });
-    const labels = counts.map((_, i) => `${fmt(min + i * step, 1)}`);
+    const labels = counts.map((_, i) => `${fmt(min + (i + 0.5) * step, 1)}`);
 
     state.charts.hist = new Chart($("hist-chart"), {
-      type: "bar",
       data: {
         labels,
-        datasets: [{
-          label: `Frecuencia (${varName})`,
-          data: counts,
-          backgroundColor: "#5bb4cf",
-          borderColor: "#328eb6",
-          borderWidth: 1,
-          borderRadius: 4
-        }]
+        datasets: [
+          {
+            type: "bar",
+            label: `Histograma (${varName})`,
+            data: counts,
+            backgroundColor: "rgba(91, 180, 207, 0.55)",
+            borderColor: "#328eb6",
+            borderWidth: 1,
+            borderRadius: 4
+          },
+          {
+            type: "line",
+            label: "Polígono de frecuencias",
+            data: counts,
+            borderColor: "#183d51",
+            backgroundColor: "#183d51",
+            borderWidth: 2,
+            tension: 0.25,
+            pointRadius: 3
+          }
+        ]
       },
       options: { responsive: true, maintainAspectRatio: false }
     });
+
+    const st = StatsEngine.descriptiveStats(vals);
+    const skewTxt = st.skewness === null ? "indeterminada" : (st.skewness > 0.5 ? "asimétrica positiva (sesgada a la derecha)" : st.skewness < -0.5 ? "asimétrica negativa (sesgada a la izquierda)" : "aproximadamente simétrica");
+    const maxBinIdx = counts.indexOf(Math.max(...counts));
+    $("conc-hist").innerHTML = `<strong>Conclusión (Histograma y Polígono):</strong> La distribución de <b>${escapeHtml(varName)}</b> (n=${st.n}) es <b>${skewTxt}</b> (asimetría=${fmt(st.skewness)}, curtosis=${fmt(st.kurtosis)}). El intervalo modal se centra alrededor de <b>${labels[maxBinIdx]}</b> (${counts[maxBinIdx]} observaciones), con media=${fmt(st.mean)} y mediana=${fmt(st.median)}.`;
   }
 
   function renderTimeSeries(rows, varName) {
@@ -771,6 +801,12 @@
         interaction: { mode: "index", intersect: false }
       }
     });
+
+    if (sortedDates.length >= 2) {
+      $("conc-time").innerHTML = `<strong>Conclusión (Serie Temporal):</strong> Se analizan <b>${sortedDates.length}</b> fechas desde <b>${sortedDates[0]}</b> hasta <b>${sortedDates[sortedDates.length - 1]}</b> para ${datasets.length} equipos en <b>${escapeHtml(varName)}</b>, permitiendo identificar tendencias, cambios de régimen o picos puntuales en el tiempo.`;
+    } else {
+      $("conc-time").textContent = "No hay suficientes fechas válidas en la selección actual para concluir sobre la evolución temporal.";
+    }
   }
 
   // ==================== TAB 3: MEJOR CALDERA / RANKING ====================
@@ -864,6 +900,13 @@
         scales: { x: { min: 0, max: 100 } }
       }
     });
+
+    if (ranked.length >= 2) {
+      const top = ranked[0], last = ranked[ranked.length - 1];
+      $("conc-single-rank").innerHTML = `<strong>Conclusión (Ranking por ${escapeHtml(col)}):</strong> <b>${escapeHtml(top.entity)}</b> lidera con <b>${top.finalScore.toFixed(1)}/100 pts</b> (media=${fmt(top.breakdown[0].mean)}, CV=${top.breakdown[0].cv !== null ? fmt(top.breakdown[0].cv, 1) + "%" : "—"}), superando a <b>${escapeHtml(last.entity)}</b> (${last.finalScore.toFixed(1)} pts).`;
+    } else {
+      $("conc-single-rank").textContent = "Se requieren al menos 2 equipos para establecer una comparación.";
+    }
   }
 
   function buildCriteriaBuilder(preset = "calderas") {
@@ -991,6 +1034,8 @@
         scales: { r: { min: 0, max: 100 } }
       }
     });
+
+    $("conc-radar").innerHTML = `<strong>Conclusión (Gráfico Radar):</strong> El perfil multidimensional compara las ${Math.min(4, ranked.length)} mejores calderas en ${criteria.length} dimensiones simultáneas. <b>${escapeHtml(best.entity)}</b> presenta el polígono más equilibrado y cercano a 100 puntos en los criterios de mayor peso.`;
   }
 
   // ==================== TAB 4: ESTADÍSTICA ANALÍTICA AVANZADA ====================
@@ -1121,15 +1166,336 @@
       },
       options: { responsive: true, maintainAspectRatio: false }
     });
+
+    const strength = Math.abs(reg.r) >= 0.7 ? "fuerte" : Math.abs(reg.r) >= 0.4 ? "moderada" : "débil";
+    const dir = reg.r >= 0 ? "positiva (directa)" : "negativa (inversa)";
+    $("conc-scatter").innerHTML = `<strong>Conclusión (Regresión y Dispersión):</strong> Existe una relación lineal <b>${strength}</b> y <b>${dir}</b> entre <b>${escapeHtml(xCol)}</b> y <b>${escapeHtml(yCol)}</b> (r=${reg.r.toFixed(3)}, ρ=${reg.spearman.toFixed(3)}). El modelo explica el <b>${(reg.r2 * 100).toFixed(1)}%</b> de la variabilidad de ${escapeHtml(yCol)}.`;
+  }
+
+  // ==================== TAB 3: GALERÍA DE GRÁFICOS ESTADÍSTICOS ====================
+  function setDefaultGfxRange(col) {
+    const c = (col || "").toLowerCase();
+    if (/^ph$/.test(c)) { $("gfx-min").value = 10.5; $("gfx-max").value = 11.5; }
+    else if (/conductiv/.test(c)) { $("gfx-min").value = 1000; $("gfx-max").value = 2200; }
+    else if (/dureza/.test(c)) { $("gfx-min").value = 0; $("gfx-max").value = 4; }
+    else if (/sulfito/.test(c)) { $("gfx-min").value = 20; $("gfx-max").value = 50; }
+    else if (/s[ií]lice/.test(c)) { $("gfx-min").value = 0; $("gfx-max").value = 80; }
+    else if (/purga/.test(c)) { $("gfx-min").value = 0; $("gfx-max").value = 4; }
+    else { $("gfx-min").value = 0; $("gfx-max").value = 500; }
+  }
+
+  function renderStatisticalGallery() {
+    const rows = getGlobalFilteredRows();
+    const varName = $("gfx-var").value || state.numCols[0];
+    if (!varName) return;
+
+    const vals = rows.map(r => DataEngine.toNumber(r[varName])).filter(v => v !== null);
+    const st = StatsEngine.descriptiveStats(vals, rows.length);
+
+    // 1. Histograma + Polígono de Frecuencia & 2. Ojiva Acumulada
+    destroyChart("gfxPoly");
+    destroyChart("gfxOgive");
+    if (vals.length >= 3) {
+      const bins = Math.min(16, Math.max(6, Math.ceil(Math.sqrt(vals.length))));
+      const span = (st.max - st.min) || 1;
+      const step = span / bins;
+      const counts = new Array(bins).fill(0);
+      vals.forEach(v => {
+        let b = Math.floor((v - st.min) / step);
+        if (b >= bins) b = bins - 1;
+        counts[b]++;
+      });
+      const labels = counts.map((_, i) => fmt(st.min + (i + 0.5) * step, 1));
+      let acc = 0;
+      const cumPct = counts.map(c => {
+        acc += c;
+        return Number(((acc / vals.length) * 100).toFixed(1));
+      });
+
+      state.charts.gfxPoly = new Chart($("gfx-poly-chart"), {
+        data: {
+          labels,
+          datasets: [
+            { type: "bar", label: "Frecuencia absoluta", data: counts, backgroundColor: "rgba(91,180,207,0.5)", borderColor: "#328eb6", borderWidth: 1 },
+            { type: "line", label: "Polígono de frecuencias", data: counts, borderColor: "#183d51", borderWidth: 2.2, tension: 0.2, pointRadius: 3 }
+          ]
+        },
+        options: { responsive: true, maintainAspectRatio: false }
+      });
+
+      const skewTxt = st.skewness === null ? "" : (st.skewness > 0.5 ? "sesgo positivo a la derecha" : st.skewness < -0.5 ? "sesgo negativo a la izquierda" : "forma aproximadamente simétrica");
+      $("conc-gfx-poly").innerHTML = `<strong>Conclusión:</strong> En <b>${escapeHtml(varName)}</b> (n=${st.n}), la distribución presenta <b>${skewTxt}</b> (Asimetría=${fmt(st.skewness)}, Curtosis=${fmt(st.kurtosis)}). La media (${fmt(st.mean)}) y la mediana (${fmt(st.median)}) ${Math.abs((st.mean ?? 0) - (st.median ?? 0)) <= (st.sd ?? 0) * 0.25 ? "son cercanas, indicando baja distorsión por extremos" : "difieren notablemente, por lo que la mediana es mejor medida de tendencia central"}.`;
+
+      state.charts.gfxOgive = new Chart($("gfx-ogive-chart"), {
+        type: "line",
+        data: {
+          labels: counts.map((_, i) => fmt(st.min + (i + 1) * step, 1)),
+          datasets: [{
+            label: "% Acumulado (Ojiva)",
+            data: cumPct,
+            borderColor: "#1f8a5b",
+            backgroundColor: "rgba(31,138,91,0.12)",
+            fill: true,
+            tension: 0.25,
+            pointRadius: 3
+          }]
+        },
+        options: { responsive: true, maintainAspectRatio: false, scales: { y: { min: 0, max: 100 } } }
+      });
+
+      $("conc-gfx-ogive").innerHTML = `<strong>Conclusión (Ojiva):</strong> El 25% de las mediciones de <b>${escapeHtml(varName)}</b> están por debajo de <b>${fmt(st.q1)}</b>, el 50% por debajo de <b>${fmt(st.median)}</b> (mediana) y el 75% por debajo de <b>${fmt(st.q3)}</b>.`;
+    }
+
+    // 3. Comparación de Medias e Intervalo (±1 DE) & 4. Cumplimiento de Rango Óptimo
+    destroyChart("gfxMeans");
+    destroyChart("gfxCompliance");
+    const groups = new Map();
+    rows.forEach(r => {
+      const g = String(r[state.equipCol] ?? "Global").trim();
+      const v = DataEngine.toNumber(r[varName]);
+      if (g && v !== null) {
+        if (!groups.has(g)) groups.set(g, []);
+        groups.get(g).push(v);
+      }
+    });
+
+    const gEntries = Array.from(groups.entries()).filter(([, a]) => a.length >= 2);
+    const minOpt = Number($("gfx-min").value);
+    const maxOpt = Number($("gfx-max").value);
+
+    if (gEntries.length) {
+      const gStats = gEntries.map(([name, arr]) => ({
+        name,
+        s: StatsEngine.descriptiveStats(arr),
+        inPct: (arr.filter(v => v >= minOpt && v <= maxOpt).length / arr.length) * 100
+      }));
+
+      state.charts.gfxMeans = new Chart($("gfx-means-chart"), {
+        data: {
+          labels: gStats.map(g => g.name),
+          datasets: [
+            { type: "bar", label: "Media", data: gStats.map(g => Number(g.s.mean.toFixed(2))), backgroundColor: "#5bb4cf", borderRadius: 5 },
+            { type: "line", label: "Media + 1 DE", data: gStats.map(g => Number((g.s.mean + g.s.sd).toFixed(2))), borderColor: "#e67e22", borderDash: [5, 4], pointRadius: 3 },
+            { type: "line", label: "Media - 1 DE", data: gStats.map(g => Number((g.s.mean - g.s.sd).toFixed(2))), borderColor: "#7c97a4", borderDash: [5, 4], pointRadius: 3 }
+          ]
+        },
+        options: { responsive: true, maintainAspectRatio: false }
+      });
+
+      const minCV = [...gStats].sort((a, b) => (a.s.cv ?? 999) - (b.s.cv ?? 999))[0];
+      const maxMean = [...gStats].sort((a, b) => b.s.mean - a.s.mean)[0];
+      $("conc-gfx-means").innerHTML = `<strong>Conclusión (Medias y Dispersión):</strong> <b>${escapeHtml(maxMean.name)}</b> registra el promedio más elevado (${fmt(maxMean.s.mean)} ± ${fmt(maxMean.s.sd)}), mientras que <b>${escapeHtml(minCV.name)}</b> muestra la mayor estabilidad relativa con el menor coeficiente de variación (CV=${minCV.s.cv !== null ? fmt(minCV.s.cv, 1) + "%" : "—"}).`;
+
+      state.charts.gfxCompliance = new Chart($("gfx-compliance-chart"), {
+        type: "bar",
+        data: {
+          labels: gStats.map(g => g.name),
+          datasets: [
+            { label: `% Dentro de [${minOpt}, ${maxOpt}]`, data: gStats.map(g => Number(g.inPct.toFixed(1))), backgroundColor: "#1f8a5b" },
+            { label: "% Fuera de rango", data: gStats.map(g => Number((100 - g.inPct).toFixed(1))), backgroundColor: "#e58c8b" }
+          ]
+        },
+        options: { responsive: true, maintainAspectRatio: false, scales: { x: { stacked: true }, y: { stacked: true, min: 0, max: 100 } } }
+      });
+
+      const bestComp = [...gStats].sort((a, b) => b.inPct - a.inPct)[0];
+      const worstComp = [...gStats].sort((a, b) => a.inPct - b.inPct)[0];
+      $("conc-gfx-compliance").innerHTML = `<strong>Conclusión (Cumplimiento de Rango [${minOpt}, ${maxOpt}]):</strong> El equipo con mayor cumplimiento operativo es <b>${escapeHtml(bestComp.name)}</b> (${bestComp.inPct.toFixed(1)}% dentro de rango), frente a <b>${escapeHtml(worstComp.name)}</b> (${worstComp.inPct.toFixed(1)}%).`;
+    }
+
+    // 5. Carta de Control Estadístico (Media ± 2σ y ± 3σ)
+    destroyChart("gfxControl");
+    if (vals.length >= 5 && st.sd > 0) {
+      const seq = [];
+      rows.forEach((r, idx) => {
+        const v = DataEngine.toNumber(r[varName]);
+        if (v === null) return;
+        const d = state.dateCol ? DataEngine.parseSpanishOrAnyDate(r[state.dateCol]) : null;
+        seq.push({ idx, date: d ? DataEngine.formatDateISO(d) : `#${idx + 1}`, v });
+      });
+      seq.sort((a, b) => a.date.localeCompare(b.date));
+      const slice = seq.slice(-120);
+      const ucl = st.mean + 3 * st.sd;
+      const lcl = st.mean - 3 * st.sd;
+      const outOfCtrl = slice.filter(p => p.v > ucl || p.v < lcl).length;
+
+      state.charts.gfxControl = new Chart($("gfx-control-chart"), {
+        type: "line",
+        data: {
+          labels: slice.map(p => p.date),
+          datasets: [
+            { label: varName, data: slice.map(p => p.v), borderColor: "#328eb6", pointRadius: 2.5, tension: 0.1 },
+            { label: "LCS (+3σ)", data: slice.map(() => Number(ucl.toFixed(2))), borderColor: "#c0392b", borderDash: [6, 4], pointRadius: 0 },
+            { label: "Media", data: slice.map(() => Number(st.mean.toFixed(2))), borderColor: "#1f8a5b", borderDash: [3, 3], pointRadius: 0 },
+            { label: "LCI (-3σ)", data: slice.map(() => Number(lcl.toFixed(2))), borderColor: "#c0392b", borderDash: [6, 4], pointRadius: 0 }
+          ]
+        },
+        options: { responsive: true, maintainAspectRatio: false }
+      });
+
+      $("conc-gfx-control").innerHTML = outOfCtrl === 0
+        ? `<strong>Conclusión (Carta de Control ±3σ):</strong> El proceso en <b>${escapeHtml(varName)}</b> se mantiene <b>bajo control estadístico</b> en las últimas ${slice.length} observaciones (0 puntos fuera de [${fmt(lcl)}, ${fmt(ucl)}]).`
+        : `<strong>Conclusión (Carta de Control ±3σ):</strong> Se detectaron <b>${outOfCtrl}</b> observaciones fuera de los límites de control [${fmt(lcl)}, ${fmt(ucl)}] en las últimas ${slice.length} mediciones, señalando causas especiales de variación.`;
+    }
+
+    // 6. Diagrama de Pareto
+    destroyChart("gfxPareto");
+    const countsByEq = Array.from(groups.entries()).map(([name, arr]) => ({ name, n: arr.length }))
+      .sort((a, b) => b.n - a.n);
+    if (countsByEq.length) {
+      const totalN = countsByEq.reduce((s, x) => s + x.n, 0);
+      let acc = 0;
+      const cum = countsByEq.map(x => { acc += x.n; return Number(((acc / totalN) * 100).toFixed(1)); });
+
+      state.charts.gfxPareto = new Chart($("gfx-pareto-chart"), {
+        data: {
+          labels: countsByEq.map(x => x.name),
+          datasets: [
+            { type: "bar", label: "Registros válidos", data: countsByEq.map(x => x.n), backgroundColor: "#5bb4cf", yAxisID: "y" },
+            { type: "line", label: "% Acumulado", data: cum, borderColor: "#d97706", borderWidth: 2, yAxisID: "y1" }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            y: { beginAtZero: true },
+            y1: { position: "right", min: 0, max: 100, grid: { drawOnChartArea: false } }
+          }
+        }
+      });
+
+      $("conc-gfx-pareto").innerHTML = `<strong>Conclusión (Pareto):</strong> De ${totalN} mediciones válidas de <b>${escapeHtml(varName)}</b>, <b>${escapeHtml(countsByEq[0].name)}</b> concentra la mayor cantidad (${countsByEq[0].n} registros, ${((countsByEq[0].n / totalN) * 100).toFixed(1)}%).`;
+    }
+  }
+
+  // ==================== TAB 6: ANÁLISIS INTEGRAL DE CALDERAS ====================
+  function renderIntegralBoilers() {
+    const rows = getGlobalFilteredRows();
+    const groups = new Map();
+    rows.forEach(r => {
+      const eq = String(r[state.equipCol] ?? "").trim();
+      if (!eq) return;
+      if (!groups.has(eq)) groups.set(eq, []);
+      groups.get(eq).push(r);
+    });
+
+    const keyVars = state.numCols.filter(c => !/molibdato|hierro/i.test(c)).slice(0, 8);
+    const equips = Array.from(groups.keys());
+
+    // Tabla maestra
+    let tbl = `<thead><tr><th>Equipo / Caldera</th><th>n</th>${keyVars.map(v => `<th>${escapeHtml(v)}<br><small>Media ± DE (CV%)</small></th>`).join("")}</tr></thead><tbody>`;
+    const eqSummary = [];
+
+    equips.forEach(eq => {
+      const eqRows = groups.get(eq);
+      const varStats = {};
+      tbl += `<tr><td><b>${escapeHtml(eq)}</b></td><td>${eqRows.length}</td>`;
+      keyVars.forEach(v => {
+        const vals = eqRows.map(r => DataEngine.toNumber(r[v]));
+        const s = StatsEngine.descriptiveStats(vals, eqRows.length);
+        varStats[v] = s;
+        tbl += `<td>${s.n > 0 ? `<b>${fmt(s.mean, 1)}</b> ± ${fmt(s.sd, 1)} <small style="color:var(--muted);">(${s.cv !== null ? fmt(s.cv, 0) + "%" : "—"})</small>` : "—"}</td>`;
+      });
+      tbl += `</tr>`;
+      eqSummary.push({ eq, n: eqRows.length, varStats });
+    });
+    tbl += `</tbody>`;
+    $("integral-master-table").innerHTML = tbl;
+
+    $("conc-integral-master").innerHTML = `<strong>Resumen Consolidado:</strong> Se comparan <b>${equips.length}</b> equipos/calderas a lo largo de <b>${keyVars.length}</b> parámetros físico-químicos (${rows.length} registros totales filtrados).`;
+
+    // Gráfico de %CV por equipo y variable clave
+    destroyChart("integralCv");
+    const cvVars = keyVars.slice(0, 4);
+    const palette = ["#328eb6", "#1f8a5b", "#e67e22", "#9b59b6"];
+    state.charts.integralCv = new Chart($("integral-cv-chart"), {
+      type: "bar",
+      data: {
+        labels: eqSummary.map(e => e.eq),
+        datasets: cvVars.map((v, i) => ({
+          label: `CV% ${v}`,
+          data: eqSummary.map(e => e.varStats[v]?.cv !== null ? Number(e.varStats[v].cv.toFixed(1)) : 0),
+          backgroundColor: palette[i % palette.length]
+        }))
+      },
+      options: { responsive: true, maintainAspectRatio: false }
+    });
+    $("conc-integral-cv").innerHTML = `<strong>Conclusión (Estabilidad %CV):</strong> Valores más bajos de %CV indican operación química más estable y controlada; picos de %CV señalan dosificación irregular o cambios bruscos de purga.`;
+
+    // Gráfico Purgas vs Conductividad
+    destroyChart("integralPurga");
+    const condCol = state.numCols.find(c => /conductiv/i.test(c));
+    const purgaCol = state.numCols.find(c => /purga/i.test(c));
+    if (condCol && purgaCol) {
+      state.charts.integralPurga = new Chart($("integral-purga-chart"), {
+        data: {
+          labels: eqSummary.map(e => e.eq),
+          datasets: [
+            { type: "bar", label: `Media ${condCol}`, data: eqSummary.map(e => Number((e.varStats[condCol]?.mean ?? 0).toFixed(1))), backgroundColor: "#5bb4cf", yAxisID: "y" },
+            { type: "line", label: `Media ${purgaCol}`, data: eqSummary.map(e => Number((e.varStats[purgaCol]?.mean ?? 0).toFixed(2))), borderColor: "#c0392b", borderWidth: 2.5, yAxisID: "y1" }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            y: { beginAtZero: true, title: { display: true, text: condCol } },
+            y1: { position: "right", beginAtZero: true, grid: { drawOnChartArea: false }, title: { display: true, text: purgaCol } }
+          }
+        }
+      });
+      $("conc-integral-purga").innerHTML = `<strong>Conclusión (Purgas vs Conductividad):</strong> Permite verificar si los equipos con mayor conductividad están realizando purgas proporcionales para controlar sólidos disueltos.`;
+    }
+
+    // Tarjetas de diagnóstico químico-operativo por caldera
+    const phCol = state.numCols.find(c => /^ph$/i.test(c));
+    const durCol = state.numCols.find(c => /dureza/i.test(c));
+    const sulCol = state.numCols.find(c => /sulfito/i.test(c));
+    const silCol = state.numCols.find(c => /s[ií]lice/i.test(c));
+
+    $("integral-cards").innerHTML = eqSummary.map(item => {
+      const alerts = [];
+      const okPts = [];
+      if (phCol && item.varStats[phCol]?.mean !== null) {
+        const m = item.varStats[phCol].mean;
+        if (m < 10.5 || m > 12) alerts.push(`pH promedio (${fmt(m)}) fuera de rango alcalino típico de caldera (10.5–12).`);
+        else okPts.push(`pH promedio controlado en ${fmt(m)}.`);
+      }
+      if (durCol && item.varStats[durCol]?.mean !== null) {
+        const m = item.varStats[durCol].mean;
+        if (m > 4) alerts.push(`Dureza total promedio elevada (${fmt(m)}), riesgo de incrustación.`);
+        else okPts.push(`Baja dureza total (${fmt(m)}), buena protección contra incrustación.`);
+      }
+      if (sulCol && item.varStats[sulCol]?.mean !== null) {
+        const m = item.varStats[sulCol].mean;
+        if (m < 20) alerts.push(`Sulfito promedio bajo (${fmt(m)} ppm), riesgo de corrosión por oxígeno.`);
+        else okPts.push(`Reserva de sulfito adecuada (${fmt(m)} ppm).`);
+      }
+      if (silCol && item.varStats[silCol]?.mean !== null) {
+        const m = item.varStats[silCol].mean;
+        if (m > 100) alerts.push(`Sílice elevada (${fmt(m)} ppm), revisar ciclos de concentración.`);
+        else okPts.push(`Sílice controlada (${fmt(m)} ppm).`);
+      }
+
+      return `<div class="boiler-card">
+        <h4>${escapeHtml(item.eq)} <span class="chip" style="float:right;">n=${item.n}</span></h4>
+        ${okPts.length ? `<div style="font-size:11.5px; color:var(--ok); margin-top:6px;"><b>Fortalezas:</b><ul>${okPts.map(x => `<li>${x}</li>`).join("")}</ul></div>` : ""}
+        ${alerts.length ? `<div style="font-size:11.5px; color:var(--warn); margin-top:6px;"><b>Alertas:</b><ul>${alerts.map(x => `<li>${x}</li>`).join("")}</ul></div>` : `<p style="font-size:11.5px; color:var(--ok); margin-top:6px;">Sin alertas operativas mayores en los promedios evaluados.</p>`}
+      </div>`;
+    }).join("");
   }
 
   function renderAll() {
     renderAuditAndPipeline();
     renderExplorer();
+    setDefaultGfxRange($("gfx-var").value);
+    renderStatisticalGallery();
     renderSingleExtraInputs();
     renderSingleRanking();
     renderMultiRanking();
     renderAdvancedStats();
+    renderIntegralBoilers();
   }
 
   // ==================== EVENTOS ====================
@@ -1192,12 +1558,14 @@
     $("btn-suggest-bounds").addEventListener("click", () => buildNABoundsList(true));
     $("btn-clear-bounds").addEventListener("click", () => buildNABoundsList(false));
 
-    // Filtros Globales (aplican a Explorador, Ranking y Avanzada)
+    // Filtros Globales (aplican a Explorador, Gráficos, Ranking, Avanzada e Integral)
     const onFilterChange = () => {
       renderExplorer();
+      renderStatisticalGallery();
       renderSingleRanking();
       renderMultiRanking();
       renderAdvancedStats();
+      renderIntegralBoilers();
     };
     $("flt-dest-list").addEventListener("change", () => {
       refreshEquipmentCheckboxes(false);
@@ -1209,6 +1577,9 @@
     $("exp-date-from").addEventListener("change", onFilterChange);
     $("exp-date-to").addEventListener("change", onFilterChange);
     $("exp-var").addEventListener("change", renderExplorer);
+    $("gfx-var").addEventListener("change", e => { setDefaultGfxRange(e.target.value); renderStatisticalGallery(); });
+    $("gfx-min").addEventListener("input", renderStatisticalGallery);
+    $("gfx-max").addEventListener("input", renderStatisticalGallery);
 
     $("btn-eq-all").addEventListener("click", () => {
       document.querySelectorAll(".eq-chk").forEach(c => (c.checked = true));
