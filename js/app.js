@@ -189,40 +189,90 @@
     }
 
     refreshCategoryFilters();
+    buildNABoundsList(true);
     buildCriteriaBuilder();
+  }
+
+  function suggestBoundForCol(col) {
+    const c = col.toLowerCase();
+    if (/^ph$/.test(c)) return { min: 0, max: 14 };
+    if (/conductiv/.test(c)) return { min: 0, max: 5000 };
+    if (/alcalinidad\s*p/.test(c)) return { min: 0, max: 1000 };
+    if (/alcalinidad\s*m/.test(c)) return { min: 0, max: 1500 };
+    if (/alcalinidad\s*oh/.test(c)) return { min: 0, max: 800 };
+    if (/dureza/.test(c)) return { min: 0, max: 50 };
+    if (/s[ií]lice/.test(c)) return { min: 0, max: 250 };
+    if (/sulfito/.test(c)) return { min: 0, max: 200 };
+    if (/purga/.test(c)) return { min: 0, max: 50 };
+    return { min: 0, max: "" };
+  }
+
+  function buildNABoundsList(withSuggestions = false) {
+    const wrap = $("na-bounds-list");
+    if (!wrap) return;
+    let html = `<div class="bound-row" style="font-weight:800; color:#5d7b89;"><span>Variable</span><span>Mínimo</span><span>Máximo</span></div>`;
+    state.numCols.forEach(col => {
+      const def = withSuggestions ? suggestBoundForCol(col) : { min: "", max: "" };
+      html += `<div class="bound-row" data-col="${escapeHtml(col)}">
+        <span title="${escapeHtml(col)}"><b>${escapeHtml(col)}</b></span>
+        <input type="number" class="bnd-min" placeholder="Sin mín" value="${def.min}" step="any">
+        <input type="number" class="bnd-max" placeholder="Sin máx" value="${def.max}" step="any">
+      </div>`;
+    });
+    wrap.innerHTML = html;
   }
 
   function refreshCategoryFilters() {
     const destVals = getUniqueValues(state.activeRows, state.destCol);
-    const destOpts = [`<option value="">Todos (Análisis Global)</option>`]
-      .concat(destVals.map(v => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`))
-      .join("");
+    const prevDest = new Set(Array.from(document.querySelectorAll(".dest-chk:checked")).map(e => e.value));
+    const hasPrevDest = document.querySelectorAll(".dest-chk").length > 0;
 
-    $("exp-cat1").innerHTML = destOpts;
-    $("rank-destino").innerHTML = destOpts;
-    $("adv-destino").innerHTML = destOpts;
     $("lbl-cat1").textContent = state.destCol || "Segmento 1";
-    $("lbl-cat2").textContent = state.equipCol || "Segmento 2";
+    $("lbl-cat2").textContent = state.equipCol || "Calderas / Equipos";
 
-    // Por defecto en Ranking y ANOVA, si existe "Calderas", preseleccionarlo o dejar Global
-    const hasCalderas = destVals.find(v => /^calderas$/i.test(v));
-    if (hasCalderas) {
-      $("rank-destino").value = hasCalderas;
-      $("adv-destino").value = hasCalderas;
+    $("flt-dest-list").innerHTML = destVals.map(v => {
+      const checked = !hasPrevDest || prevDest.has(v);
+      return `<label><input type="checkbox" class="dest-chk" value="${escapeHtml(v)}" ${checked ? "checked" : ""}> ${escapeHtml(v)}</label>`;
+    }).join("") || `<span style="font-size:11px; color:var(--muted);">Sin columna de destino</span>`;
+
+    // Rango de años disponible
+    const years = getYearsFromRows(state.activeRows);
+    if (years.length && !$("flt-year-from").value && !$("flt-year-to").value) {
+      $("flt-year-from").placeholder = `Ej: ${Math.min(...years)}`;
+      $("flt-year-to").placeholder = `Ej: ${Math.max(...years)}`;
     }
 
-    refreshEquipmentCheckboxes();
+    refreshEquipmentCheckboxes(true);
   }
 
-  function refreshEquipmentCheckboxes() {
-    const selDest = $("exp-cat1").value;
-    const rowsForEq = selDest && state.destCol
-      ? state.activeRows.filter(r => String(r[state.destCol] ?? "").trim() === selDest)
+  function getYearsFromRows(rows) {
+    const yearCol = state.columns.find(c => /^a[ñn]o$/i.test(c.trim()));
+    const set = new Set();
+    rows.forEach(r => {
+      if (yearCol && DataEngine.isNumericStrict(r[yearCol])) {
+        set.add(Number(r[yearCol]));
+      } else if (state.dateCol) {
+        const d = DataEngine.parseSpanishOrAnyDate(r[state.dateCol]);
+        if (d) set.add(d.getFullYear());
+      }
+    });
+    return Array.from(set).sort((a, b) => a - b);
+  }
+
+  function refreshEquipmentCheckboxes(preserveSelection = false) {
+    const selectedDests = new Set(Array.from(document.querySelectorAll(".dest-chk:checked")).map(el => el.value));
+    const rowsForEq = (state.destCol && document.querySelectorAll(".dest-chk").length > 0)
+      ? state.activeRows.filter(r => selectedDests.has(String(r[state.destCol] ?? "").trim()))
       : state.activeRows;
+
     const eqVals = getUniqueValues(rowsForEq, state.equipCol);
-    $("exp-cat2-list").innerHTML = eqVals.map(v => `
-      <label><input type="checkbox" class="eq-chk" value="${escapeHtml(v)}" checked> ${escapeHtml(v)}</label>
-    `).join("");
+    const prevEq = new Set(Array.from(document.querySelectorAll(".eq-chk:checked")).map(e => e.value));
+    const hadEq = document.querySelectorAll(".eq-chk").length > 0;
+
+    $("flt-equip-list").innerHTML = eqVals.map(v => {
+      const checked = !preserveSelection || !hadEq || prevEq.has(v);
+      return `<label><input type="checkbox" class="eq-chk" value="${escapeHtml(v)}" ${checked ? "checked" : ""}> ${escapeHtml(v)}</label>`;
+    }).join("") || `<span style="font-size:11px; color:var(--muted);">No hay equipos en los destinos elegidos</span>`;
   }
 
   function getUniqueValues(rows, col) {
@@ -286,10 +336,14 @@
     const naTokens = [...DataEngine.DEFAULT_NA_TOKENS, ...selectedTokens, ...custom];
 
     const domainBounds = {};
-    if ($("chk-ph-bounds").checked) {
-      const phCol = state.numCols.find(c => /^ph$/i.test(c.trim()));
-      if (phCol) domainBounds[phCol] = { min: 0, max: 14 };
-    }
+    document.querySelectorAll("#na-bounds-list .bound-row[data-col]").forEach(rowEl => {
+      const col = rowEl.dataset.col;
+      const minV = rowEl.querySelector(".bnd-min").value;
+      const maxV = rowEl.querySelector(".bnd-max").value;
+      if (minV !== "" || maxV !== "") {
+        domainBounds[col] = { min: minV, max: maxV };
+      }
+    });
 
     const res = DataEngine.applyNAConversion(state.rawRows, state.columns, state.profiles, {
       naTokens,
@@ -480,17 +534,35 @@
     $("preview-info").textContent = `Mostrando ${slice.length} de ${filtered.length} registros (Página ${state.page} de ${totalPages})`;
   }
 
-  // ==================== TAB 2: EXPLORADOR GLOBAL Y SEGMENTADO ====================
-  function getFilteredExplorerRows() {
-    const dest = $("exp-cat1").value;
+  // ==================== FILTROS GLOBALES (TAB 2, 3 y 4) ====================
+  function getGlobalFilteredRows() {
+    const destChks = document.querySelectorAll(".dest-chk");
+    const checkedDest = new Set(Array.from(document.querySelectorAll(".dest-chk:checked")).map(el => el.value));
+    const eqChks = document.querySelectorAll(".eq-chk");
     const checkedEq = new Set(Array.from(document.querySelectorAll(".eq-chk:checked")).map(el => el.value));
+
+    const yFrom = $("flt-year-from").value !== "" ? Number($("flt-year-from").value) : null;
+    const yTo = $("flt-year-to").value !== "" ? Number($("flt-year-to").value) : null;
     const dFrom = $("exp-date-from").value ? new Date($("exp-date-from").value + "T00:00:00") : null;
     const dTo = $("exp-date-to").value ? new Date($("exp-date-to").value + "T23:59:59") : null;
+    const yearCol = state.columns.find(c => /^a[ñn]o$/i.test(c.trim()));
 
-    return state.activeRows.filter(r => {
-      if (dest && state.destCol && String(r[state.destCol] ?? "").trim() !== dest) return false;
-      if (state.equipCol && checkedEq.size > 0 && !checkedEq.has(String(r[state.equipCol] ?? "").trim())) return false;
-      if (checkedEq.size === 0 && document.querySelectorAll(".eq-chk").length > 0) return false;
+    const filtered = state.activeRows.filter(r => {
+      if (state.destCol && destChks.length > 0 && !checkedDest.has(String(r[state.destCol] ?? "").trim())) return false;
+      if (state.equipCol && eqChks.length > 0 && !checkedEq.has(String(r[state.equipCol] ?? "").trim())) return false;
+
+      if (yFrom !== null || yTo !== null) {
+        let yr = null;
+        if (yearCol && DataEngine.isNumericStrict(r[yearCol])) yr = Number(r[yearCol]);
+        else if (state.dateCol) {
+          const d = DataEngine.parseSpanishOrAnyDate(r[state.dateCol]);
+          if (d) yr = d.getFullYear();
+        }
+        if (yr === null) return false;
+        if (yFrom !== null && yr < yFrom) return false;
+        if (yTo !== null && yr > yTo) return false;
+      }
+
       if ((dFrom || dTo) && state.dateCol) {
         const d = DataEngine.parseSpanishOrAnyDate(r[state.dateCol]);
         if (!d) return false;
@@ -499,10 +571,13 @@
       }
       return true;
     });
+
+    $("global-filter-count").textContent = `Mostrando ${fmt(filtered.length, 0)} de ${fmt(state.activeRows.length, 0)} registros`;
+    return filtered;
   }
 
   function renderExplorer() {
-    const rows = getFilteredExplorerRows();
+    const rows = getGlobalFilteredRows();
     const mainVar = $("exp-var").value || state.numCols[0];
     const vals = rows.map(r => DataEngine.toNumber(r[mainVar]));
     const st = StatsEngine.descriptiveStats(vals, rows.length);
@@ -717,15 +792,12 @@
     }
   }
 
-  function getRankingRows(destSelectId) {
-    const dest = $(destSelectId).value;
-    return dest && state.destCol
-      ? state.activeRows.filter(r => String(r[state.destCol] ?? "").trim() === dest)
-      : state.activeRows;
+  function getRankingRows() {
+    return getGlobalFilteredRows();
   }
 
   function renderSingleRanking() {
-    const rows = getRankingRows("rank-destino");
+    const rows = getRankingRows();
     const groupCol = $("rank-groupby").value || state.equipCol;
     const col = $("single-var").value;
     const mode = $("single-mode").value;
@@ -842,7 +914,7 @@
   }
 
   function renderMultiRanking() {
-    const rows = getRankingRows("rank-destino");
+    const rows = getRankingRows();
     const groupCol = $("rank-groupby").value || state.equipCol;
     const criteria = [];
 
@@ -923,7 +995,7 @@
 
   // ==================== TAB 4: ESTADÍSTICA ANALÍTICA AVANZADA ====================
   function renderAdvancedStats() {
-    const rows = getRankingRows("adv-destino");
+    const rows = getGlobalFilteredRows();
     const varName = $("adv-var").value || state.numCols[0];
     const groupCol = $("adv-group").value || state.equipCol;
 
@@ -1116,30 +1188,59 @@
       state.page++; renderPreviewTable();
     });
 
-    // Explorador
-    $("exp-cat1").addEventListener("change", () => { refreshEquipmentCheckboxes(); renderExplorer(); });
-    $("exp-cat2-list").addEventListener("change", renderExplorer);
-    $("exp-date-from").addEventListener("change", renderExplorer);
-    $("exp-date-to").addEventListener("change", renderExplorer);
+    // Límites de NAs
+    $("btn-suggest-bounds").addEventListener("click", () => buildNABoundsList(true));
+    $("btn-clear-bounds").addEventListener("click", () => buildNABoundsList(false));
+
+    // Filtros Globales (aplican a Explorador, Ranking y Avanzada)
+    const onFilterChange = () => {
+      renderExplorer();
+      renderSingleRanking();
+      renderMultiRanking();
+      renderAdvancedStats();
+    };
+    $("flt-dest-list").addEventListener("change", () => {
+      refreshEquipmentCheckboxes(false);
+      onFilterChange();
+    });
+    $("flt-equip-list").addEventListener("change", onFilterChange);
+    $("flt-year-from").addEventListener("input", onFilterChange);
+    $("flt-year-to").addEventListener("input", onFilterChange);
+    $("exp-date-from").addEventListener("change", onFilterChange);
+    $("exp-date-to").addEventListener("change", onFilterChange);
     $("exp-var").addEventListener("change", renderExplorer);
+
     $("btn-eq-all").addEventListener("click", () => {
       document.querySelectorAll(".eq-chk").forEach(c => (c.checked = true));
-      renderExplorer();
+      onFilterChange();
     });
     $("btn-eq-none").addEventListener("click", () => {
       document.querySelectorAll(".eq-chk").forEach(c => (c.checked = false));
-      renderExplorer();
+      onFilterChange();
+    });
+    $("btn-filter-only-calderas").addEventListener("click", () => {
+      document.querySelectorAll(".dest-chk").forEach(c => {
+        c.checked = /^calderas$/i.test(c.value);
+      });
+      refreshEquipmentCheckboxes(false);
+      onFilterChange();
+    });
+    $("btn-filter-all").addEventListener("click", () => {
+      document.querySelectorAll(".dest-chk").forEach(c => (c.checked = true));
+      refreshEquipmentCheckboxes(false);
+      onFilterChange();
     });
     $("btn-clear-filters").addEventListener("click", () => {
-      $("exp-cat1").value = "";
+      document.querySelectorAll(".dest-chk").forEach(c => (c.checked = true));
+      $("flt-year-from").value = "";
+      $("flt-year-to").value = "";
       $("exp-date-from").value = "";
       $("exp-date-to").value = "";
-      refreshEquipmentCheckboxes();
-      renderExplorer();
+      refreshEquipmentCheckboxes(false);
+      onFilterChange();
     });
 
     // Ranking
-    $("rank-destino").addEventListener("change", () => { renderSingleRanking(); renderMultiRanking(); });
     $("rank-groupby").addEventListener("change", () => { renderSingleRanking(); renderMultiRanking(); });
     $("single-var").addEventListener("change", renderSingleRanking);
     $("single-mode").addEventListener("change", () => { renderSingleExtraInputs(); renderSingleRanking(); });
@@ -1148,12 +1249,11 @@
     $("btn-calc-multi").addEventListener("click", renderMultiRanking);
 
     // Avanzada
-    $("adv-destino").addEventListener("change", renderAdvancedStats);
     $("adv-var").addEventListener("change", renderAdvancedStats);
     $("adv-group").addEventListener("change", renderAdvancedStats);
     $("corr-type").addEventListener("change", renderAdvancedStats);
-    $("reg-x").addEventListener("change", () => renderScatterAndRegression(getRankingRows("adv-destino")));
-    $("reg-y").addEventListener("change", () => renderScatterAndRegression(getRankingRows("adv-destino")));
+    $("reg-x").addEventListener("change", () => renderScatterAndRegression(getGlobalFilteredRows()));
+    $("reg-y").addEventListener("change", () => renderScatterAndRegression(getGlobalFilteredRows()));
   }
 
   document.addEventListener("DOMContentLoaded", () => {
