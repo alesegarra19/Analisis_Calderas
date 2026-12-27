@@ -173,8 +173,11 @@
     $("gfx-var").innerHTML = numOpts;
     $("single-var").innerHTML = numOpts;
     $("adv-var").innerHTML = numOpts;
+    $("influence-target").innerHTML = numOpts;
     $("reg-x").innerHTML = numOpts;
     $("reg-y").innerHTML = numOpts;
+    const silCol = state.numCols.find(c => /s[ií]lice/i.test(c));
+    if (silCol) $("influence-target").value = silCol;
     if (state.numCols.length > 1) {
       $("reg-x").value = state.numCols.find(c => /conductiv/i.test(c)) || state.numCols[0];
       $("reg-y").value = state.numCols.find(c => /alcalinidad\s*m|purga/i.test(c)) || state.numCols[1];
@@ -317,8 +320,41 @@
     `).join("");
 
     renderNASummaryTable();
+    renderBeforeAfterTable();
     renderOutlierListTable();
     renderPreviewTable();
+  }
+
+  function renderBeforeAfterTable() {
+    const el = $("before-after-table");
+    if (!el) return;
+    let html = `<thead><tr>
+      <th>Variable</th>
+      <th>Válidos (Antes → Después)</th>
+      <th>NAs (Antes → Después)</th>
+      <th>Mín–Máx (Antes)</th>
+      <th>Mín–Máx (Después)</th>
+      <th>Media (Antes → Después)</th>
+      <th>CV% (Antes → Después)</th>
+    </tr></thead><tbody>`;
+
+    state.numCols.forEach(col => {
+      const rawVals = state.rawRows.map(r => DataEngine.toNumber(r[col]));
+      const curVals = state.activeRows.map(r => DataEngine.toNumber(r[col]));
+      const s0 = StatsEngine.descriptiveStats(rawVals, state.rawRows.length);
+      const s1 = StatsEngine.descriptiveStats(curVals, state.activeRows.length);
+      html += `<tr>
+        <td><b>${escapeHtml(col)}</b></td>
+        <td>${s0.n} → <b>${s1.n}</b></td>
+        <td>${s0.naCount} → <b>${s1.naCount}</b></td>
+        <td>[${fmt(s0.min, 1)}, ${fmt(s0.max, 1)}]</td>
+        <td><b>[${fmt(s1.min, 1)}, ${fmt(s1.max, 1)}]</b></td>
+        <td>${fmt(s0.mean)} → <b>${fmt(s1.mean)}</b></td>
+        <td>${s0.cv !== null ? fmt(s0.cv, 1) + "%" : "—"} → <b>${s1.cv !== null ? fmt(s1.cv, 1) + "%" : "—"}</b></td>
+      </tr>`;
+    });
+    html += `</tbody>`;
+    el.innerHTML = html;
   }
 
   function countTotalNAs(rows) {
@@ -643,8 +679,13 @@
     }
 
     const allVals = entries.flatMap(([, a]) => a);
+    const refLine = $("exp-ref-line").value !== "" ? Number($("exp-ref-line").value) : null;
     let minV = Math.min(...allVals);
     let maxV = Math.max(...allVals);
+    if (refLine !== null && Number.isFinite(refLine)) {
+      minV = Math.min(minV, refLine);
+      maxV = Math.max(maxV, refLine);
+    }
     if (minV === maxV) { minV -= 1; maxV += 1; }
     const pad = (maxV - minV) * 0.08;
     minV -= pad; maxV += pad;
@@ -698,6 +739,12 @@
     });
 
     svg += `</svg>`;
+    if (refLine !== null && Number.isFinite(refLine)) {
+      const ry = yScale(refLine);
+      const refSvg = `<line x1="${margin.left}" y1="${ry}" x2="${W - margin.right}" y2="${ry}" stroke="#c0392b" stroke-width="1.8" stroke-dasharray="6 4"/>
+        <text x="${W - margin.right - 4}" y="${ry - 5}" text-anchor="end" font-size="10" font-weight="800" fill="#c0392b">Meta: ${fmt(refLine, 1)}</text>`;
+      svg = svg.replace("</svg>", refSvg + "</svg>");
+    }
     wrap.innerHTML = svg;
 
     // Conclusión automática del Boxplot
@@ -791,6 +838,18 @@
       spanGaps: true,
       pointRadius: 2
     }));
+
+    const refLine = $("exp-ref-line").value !== "" ? Number($("exp-ref-line").value) : null;
+    if (refLine !== null && Number.isFinite(refLine) && sortedDates.length) {
+      datasets.push({
+        label: `Meta (${refLine})`,
+        data: sortedDates.map(() => refLine),
+        borderColor: "#c0392b",
+        borderDash: [6, 4],
+        borderWidth: 2,
+        pointRadius: 0
+      });
+    }
 
     state.charts.time = new Chart($("time-chart"), {
       type: "line",
@@ -1100,7 +1159,54 @@
     corrHtml += `</tbody>`;
     $("corr-matrix-table").innerHTML = corrHtml;
 
+    renderInfluenceRanking(rows);
     renderScatterAndRegression(rows);
+  }
+
+  function renderInfluenceRanking(rows) {
+    const target = $("influence-target").value;
+    if (!target) return;
+    const predictors = state.numCols.filter(c => c !== target && !/molibdato|hierro/i.test(c));
+    const yVals = rows.map(r => DataEngine.toNumber(r[target]));
+    const mult = StatsEngine.multipleRegressionBeta(rows, target, predictors);
+
+    const list = predictors.map(col => {
+      const xVals = rows.map(r => DataEngine.toNumber(r[col]));
+      const reg = StatsEngine.pearsonAndRegression(xVals, yVals);
+      const beta = mult && mult.betas[col] !== undefined ? mult.betas[col] : null;
+      return {
+        col,
+        n: reg.n,
+        r: reg.r,
+        r2: reg.r2,
+        spearman: reg.spearman,
+        beta,
+        score: Math.abs(beta !== null ? beta : (reg.r ?? 0))
+      };
+    }).filter(x => x.r !== null).sort((a, b) => Math.abs(b.r) - Math.abs(a.r));
+
+    let html = `<thead><tr><th>#</th><th>Variable Predictora</th><th>Pearson r</th><th>Spearman ρ</th><th>R² Individual</th><th>β Estandarizado (Reg. Múltiple)</th><th>n</th></tr></thead><tbody>`;
+    list.forEach((item, idx) => {
+      html += `<tr>
+        <td><b>${idx + 1}</b></td>
+        <td><b>${escapeHtml(item.col)}</b></td>
+        <td>${item.r.toFixed(3)}</td>
+        <td>${item.spearman.toFixed(3)}</td>
+        <td>${(item.r2 * 100).toFixed(1)}%</td>
+        <td>${item.beta !== null ? item.beta.toFixed(3) : "—"}</td>
+        <td>${item.n}</td>
+      </tr>`;
+    });
+    html += `</tbody>`;
+    $("influence-table").innerHTML = html;
+
+    if (list.length) {
+      const top = list[0];
+      const topBeta = mult ? [...list].sort((a, b) => Math.abs(b.beta ?? 0) - Math.abs(a.beta ?? 0))[0] : null;
+      $("conc-influence").innerHTML = `<strong>Conclusión (Influencia sobre ${escapeHtml(target)}):</strong> La variable con mayor correlación bivariada es <b>${escapeHtml(top.col)}</b> (|r|=${Math.abs(top.r).toFixed(3)}, R²=${(top.r2 * 100).toFixed(1)}%, ρ=${top.spearman.toFixed(3)}). ${topBeta && mult ? `En el modelo conjunto de regresión múltiple (R²=${(mult.r2 * 100).toFixed(1)}%, n=${mult.n}), el mayor peso estandarizado corresponde a <b>${escapeHtml(topBeta.col)}</b> (β=${topBeta.beta.toFixed(3)}).` : ""}`;
+    } else {
+      $("conc-influence").textContent = "No hay suficientes datos válidos para calcular el ranking de influencia.";
+    }
   }
 
   function renderScatterAndRegression(rows) {
@@ -1244,6 +1350,26 @@
       });
 
       $("conc-gfx-ogive").innerHTML = `<strong>Conclusión (Ojiva):</strong> El 25% de las mediciones de <b>${escapeHtml(varName)}</b> están por debajo de <b>${fmt(st.q1)}</b>, el 50% por debajo de <b>${fmt(st.median)}</b> (mediana) y el 75% por debajo de <b>${fmt(st.q3)}</b>.`;
+    }
+
+    // Tabla de frecuencias por intervalos explícita
+    const fRows = StatsEngine.frequencyTable(vals);
+    if (fRows.length) {
+      let fHtml = `<thead><tr><th>Intervalo [Linf – Lsup)</th><th>Marca de clase (xᵢ)</th><th>fᵢ (Absoluta)</th><th>hᵢ (%)</th><th>Fᵢ (Acumulada)</th><th>Hᵢ (% Acum.)</th></tr></thead><tbody>`;
+      fRows.forEach(r => {
+        fHtml += `<tr>
+          <td>[${fmt(r.linf, 2)} – ${fmt(r.lsup, 2)})</td>
+          <td>${fmt(r.xi, 2)}</td>
+          <td><b>${r.fi}</b></td>
+          <td>${r.hi.toFixed(1)}%</td>
+          <td>${r.Fi}</td>
+          <td>${r.Hi.toFixed(1)}%</td>
+        </tr>`;
+      });
+      fHtml += `</tbody>`;
+      $("freq-table").innerHTML = fHtml;
+    } else {
+      $("freq-table").innerHTML = `<tbody><tr><td style="color:var(--muted);">Sin datos suficientes para tabla de frecuencias.</td></tr></tbody>`;
     }
 
     // 3. Comparación de Medias e Intervalo (±1 DE) & 4. Cumplimiento de Rango Óptimo
@@ -1623,8 +1749,207 @@
     $("adv-var").addEventListener("change", renderAdvancedStats);
     $("adv-group").addEventListener("change", renderAdvancedStats);
     $("corr-type").addEventListener("change", renderAdvancedStats);
+    $("influence-target").addEventListener("change", () => renderInfluenceRanking(getGlobalFilteredRows()));
+    $("exp-ref-line").addEventListener("input", renderExplorer);
     $("reg-x").addEventListener("change", () => renderScatterAndRegression(getGlobalFilteredRows()));
     $("reg-y").addEventListener("change", () => renderScatterAndRegression(getGlobalFilteredRows()));
+
+    // Código Reproducible & Reporte PDF 1 Plana
+    $("btn-open-code").addEventListener("click", () => {
+      $("code-output").textContent = generateReproducibleCode($("code-lang").value);
+      $("code-modal").classList.add("open");
+    });
+    $("btn-close-code").addEventListener("click", () => $("code-modal").classList.remove("open"));
+    $("code-lang").addEventListener("change", e => {
+      $("code-output").textContent = generateReproducibleCode(e.target.value);
+    });
+    $("btn-copy-code").addEventListener("click", () => {
+      navigator.clipboard.writeText($("code-output").textContent);
+      $("btn-copy-code").textContent = "✓ Copiado";
+      setTimeout(() => ($("btn-copy-code").textContent = "📋 Copiar Código"), 1800);
+    });
+    $("btn-print-pdf").addEventListener("click", () => {
+      buildOnePagePrintReport();
+      window.print();
+    });
+  }
+
+  function generateReproducibleCode(lang) {
+    const dests = Array.from(document.querySelectorAll(".dest-chk:checked")).map(e => e.value);
+    const eqs = Array.from(document.querySelectorAll(".eq-chk:checked")).map(e => e.value);
+    const yFrom = $("flt-year-from").value || "None";
+    const yTo = $("flt-year-to").value || "None";
+    const outMethod = $("outlier-method").value;
+    const outParam = $("outlier-param").value;
+    const impMethod = $("impute-method").value;
+    const targetVar = $("influence-target").value || "Sílice";
+
+    if (lang === "r") {
+      return `# =====================================================================
+# ESTADÍSTICA ANALÍTICA - REPORTE REPRODUCIBLE EN R
+# Archivo: ${state.fileName}
+# =====================================================================
+library(readxl); library(dplyr); library(moments); library(ggplot2)
+
+# 1. Carga de datos crudos
+df_raw <- read_excel("${state.fileName}")
+
+# 2. Conversión a NAs y límites físicos
+na_tokens <- c("No disp", "No Hay dato", "no hay dato", "NA", "")
+df_clean <- df_raw %>%
+  mutate(across(where(is.character), ~ trimws(.))) %>%
+  mutate(across(all_of(c(${state.numCols.map(c => `"${c}"`).join(", ")})),
+    ~ suppressWarnings(as.numeric(ifelse(. %in% na_tokens, NA, .))))) %>%
+  mutate(across(where(is.numeric), ~ ifelse(. < 0, NA, .)))
+
+# 3. Filtrado de segmentación (Destinos, Equipos y Años)
+df_seg <- df_clean %>%
+  filter(${state.destCol ? `\`${state.destCol}\` %in% c(${dests.map(d => `"${d}"`).join(", ")})` : "TRUE"}) %>%
+  filter(${state.equipCol ? `\`${state.equipCol}\` %in% c(${eqs.map(d => `"${d}"`).join(", ")})` : "TRUE"})
+
+# 4. Primera iteración de outliers (${outMethod.toUpperCase()}, k=${outParam}) por equipo
+quitar_outliers <- function(x, k = ${outParam}) {
+  q <- quantile(x, probs = c(0.25, 0.75), na.rm = TRUE)
+  iqr <- q[2] - q[1]
+  ifelse(x < (q[1] - k * iqr) | x > (q[2] + k * iqr), NA, x)
+}
+df_dep <- df_seg %>%
+  group_by(\`${state.equipCol}\`) %>%
+  mutate(across(where(is.numeric), ~ quitar_outliers(.))) %>%
+  ungroup()
+
+# 5. Estadísticos descriptivos (Media, DE, CV%, Asimetría, Curtosis)
+resumen <- df_dep %>%
+  group_by(\`${state.equipCol}\`) %>%
+  summarise(
+    n = sum(!is.na(\`${targetVar}\`)),
+    media = mean(\`${targetVar}\`, na.rm = TRUE),
+    de = sd(\`${targetVar}\`, na.rm = TRUE),
+    cv_pct = (de / media) * 100,
+    asimetria = skewness(\`${targetVar}\`, na.rm = TRUE),
+    curtosis = kurtosis(\`${targetVar}\`, na.rm = TRUE) - 3
+  )
+print(resumen)
+
+# 6. Correlación e influencia sobre ${targetVar} y ANOVA
+cor(df_dep %>% select(where(is.numeric)), use = "pairwise.complete.obs")
+summary(aov(\`${targetVar}\` ~ \`${state.equipCol}\`, data = df_dep))
+
+# 7. Gráficos de respaldo (Boxplot + Histograma + Polígono)
+ggplot(df_dep, aes(x = \`${state.equipCol}\`, y = \`${targetVar}\`)) +
+  geom_boxplot(fill = "#d7f1f9") + geom_hline(yintercept = 100, linetype = "dashed", color = "red") + theme_minimal()`;
+    }
+
+    return `# =====================================================================
+# ESTADÍSTICA ANALÍTICA - REPORTE REPRODUCIBLE EN PYTHON
+# Archivo: ${state.fileName}
+# =====================================================================
+import pandas as pd
+import numpy as np
+from scipy import stats
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+# 1. Carga de datos crudos
+df_raw = pd.read_excel("${state.fileName}")
+
+# 2. Conversión a NAs y límites físicos
+na_tokens = ["No disp", "No Hay dato", "no hay dato", "NA", "N/A", ""]
+df_clean = df_raw.copy()
+for col in df_clean.select_dtypes(include="object").columns:
+    df_clean[col] = df_clean[col].astype(str).str.strip().replace(na_tokens, np.nan)
+
+num_cols = [${state.numCols.map(c => `"${c}"`).join(", ")}]
+for col in num_cols:
+    df_clean[col] = pd.to_numeric(df_clean[col], errors="coerce")
+    df_clean.loc[df_clean[col] < 0, col] = np.nan
+
+# 3. Filtrado de segmentación (Destinos, Equipos y Años)
+destinos = [${dests.map(d => `"${d}"`).join(", ")}]
+equipos = [${eqs.map(d => `"${d}"`).join(", ")}]
+df_seg = df_clean[df_clean["${state.destCol}"].isin(destinos) & df_clean["${state.equipCol}"].isin(equipos)].copy()
+# Filtro de años: ${yFrom} a ${yTo}
+
+# 4. Primera iteración de outliers (${outMethod.toUpperCase()}, k=${outParam}) por equipo
+for col in num_cols:
+    q1 = df_seg.groupby("${state.equipCol}")[col].transform(lambda s: s.quantile(0.25))
+    q3 = df_seg.groupby("${state.equipCol}")[col].transform(lambda s: s.quantile(0.75))
+    iqr = q3 - q1
+    mask = (df_seg[col] < q1 - ${outParam} * iqr) | (df_seg[col] > q3 + ${outParam} * iqr)
+    df_seg.loc[mask, col] = np.nan
+
+# Imputación configurada: ${impMethod}
+# 5. Estadísticos descriptivos (Media, DE, CV%, Asimetría, Curtosis)
+desc = df_seg.groupby("${state.equipCol}")["${targetVar}"].agg(
+    n="count", media="mean", mediana="median", de="std",
+    cv_pct=lambda s: (s.std() / s.mean()) * 100,
+    asimetria=lambda s: stats.skew(s.dropna()),
+    curtosis=lambda s: stats.kurtosis(s.dropna())
+)
+print(desc)
+
+# 6. Correlación e influencia sobre ${targetVar}
+print(df_seg[num_cols].corr(method="pearson")["${targetVar}"].sort_values(ascending=False))
+
+# 7. Boxplot e Histograma + Polígono de frecuencias
+fig, ax = plt.subplots(1, 2, figsize=(12, 4))
+sns.boxplot(data=df_seg, x="${state.equipCol}", y="${targetVar}", ax=ax[0])
+ax[0].axhline(100, color="red", linestyle="--", label="Límite 100 ppm")
+sns.histplot(df_seg["${targetVar}"].dropna(), kde=True, ax=ax[1])
+plt.tight_layout()
+plt.show()`;
+  }
+
+  function buildOnePagePrintReport() {
+    const rows = getGlobalFilteredRows();
+    const targetVar = $("influence-target").value || state.numCols[0];
+    const sheet = $("print-report-sheet");
+    const eqList = getUniqueValues(rows, state.equipCol);
+
+    const baRows = state.numCols.slice(0, 6).map(col => {
+      const s0 = StatsEngine.descriptiveStats(state.rawRows.map(r => DataEngine.toNumber(r[col])), state.rawRows.length);
+      const s1 = StatsEngine.descriptiveStats(rows.map(r => DataEngine.toNumber(r[col])), rows.length);
+      return `<tr><td><b>${escapeHtml(col)}</b></td><td>${s0.n} → ${s1.n}</td><td>${s0.naCount} → ${s1.naCount}</td><td>${fmt(s0.mean)} → ${fmt(s1.mean)}</td><td>${s0.cv !== null ? fmt(s0.cv, 1) + "%" : "—"} → ${s1.cv !== null ? fmt(s1.cv, 1) + "%" : "—"}</td></tr>`;
+    }).join("");
+
+    const eqRows = eqList.map(eq => {
+      const sub = rows.filter(r => String(r[state.equipCol] ?? "").trim() === eq);
+      const s = StatsEngine.descriptiveStats(sub.map(r => DataEngine.toNumber(r[targetVar])), sub.length);
+      return `<tr><td><b>${escapeHtml(eq)}</b></td><td>${s.n}</td><td>${fmt(s.mean)}</td><td>${fmt(s.median)}</td><td>${fmt(s.sd)}</td><td>${s.cv !== null ? fmt(s.cv, 1) + "%" : "—"}</td><td>${fmt(s.skewness)}</td><td>${fmt(s.kurtosis)}</td></tr>`;
+    }).join("");
+
+    sheet.innerHTML = `
+      <h1>Reporte Estadístico Ejecutivo — Análisis de Calderas (${escapeHtml(state.fileName)})</h1>
+      <p style="margin:0 0 6px; color:#466979;">Estado de datos: <b>${escapeHtml($("pipeline-status").textContent)}</b> · Registros analizados: <b>${rows.length}</b> de ${state.rawRows.length} · Variable objetivo: <b>${escapeHtml(targetVar)}</b></p>
+
+      <div class="print-grid">
+        <div class="print-box">
+          <h2>1. Depuración: Antes (Cruda) vs. Después (Actual)</h2>
+          <table><thead><tr><th>Variable</th><th>Válidos</th><th>NAs</th><th>Media</th><th>CV%</th></tr></thead><tbody>${baRows}</tbody></table>
+        </div>
+        <div class="print-box">
+          <h2>2. Estadísticos por Caldera (${escapeHtml(targetVar)})</h2>
+          <table><thead><tr><th>Caldera</th><th>n</th><th>Media</th><th>Med</th><th>DE</th><th>CV%</th><th>AS</th><th>Curt</th></tr></thead><tbody>${eqRows}</tbody></table>
+        </div>
+      </div>
+
+      <div class="print-grid" style="margin-top:8px;">
+        <div class="print-box">
+          <h2>3. Influencia sobre ${escapeHtml(targetVar)}</h2>
+          <p style="margin:0;">${$("conc-influence").innerHTML}</p>
+        </div>
+        <div class="print-box">
+          <h2>4. Conclusión Multi-Criterio (Caldera Referencia)</h2>
+          <p style="margin:0;">${$("multi-conclusion").innerHTML}</p>
+        </div>
+      </div>
+
+      <div class="print-box" style="margin-top:8px;">
+        <h2>5. Respaldo Inferencial (ANOVA / Kruskal-Wallis) y Gráficas</h2>
+        <p style="margin:0 0 4px;">${$("anova-conclusion").innerHTML}</p>
+        <p style="margin:0;">${$("conc-boxplot").innerHTML} ${$("conc-hist").innerHTML}</p>
+      </div>
+    `;
   }
 
   document.addEventListener("DOMContentLoaded", () => {
