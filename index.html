@@ -33,7 +33,9 @@
       <div class="header-actions">
         <span id="pipeline-status" class="status-pill status-raw">🟡 Base Cruda (Sin depurar)</span>
         <button class="btn btn-outline btn-sm" id="btn-restore-raw" title="Volver exactamente a los datos originales subidos">↺ Restaurar Cruda</button>
-        <button class="btn btn-sm" id="btn-export-csv">⬇ Exportar CSV</button>
+        <button class="btn btn-outline btn-sm" id="btn-open-code">{ } Código (Python/R)</button>
+        <button class="btn btn-ok btn-sm" id="btn-print-pdf">🖨 Reporte PDF (1 Plana)</button>
+        <button class="btn btn-sm" id="btn-export-csv">⬇ CSV</button>
       </div>
     </div>
   </header>
@@ -242,6 +244,14 @@
       </div>
 
       <!-- Resumen de NAs por columna y Outliers detectados -->
+      <div class="panel" style="margin-bottom:18px;">
+        <h3 style="margin-top:0;">Tabla de Frecuencias por Intervalos</h3>
+        <p style="font-size:12px; color:var(--muted); margin-top:-4px;">Distribución agrupada con marca de clase (xᵢ), frecuencia absoluta (fᵢ), relativa (hᵢ %) y acumuladas (Fᵢ, Hᵢ %).</p>
+        <div class="table-wrap" style="max-height:260px;">
+          <table id="freq-table"></table>
+        </div>
+      </div>
+
       <div class="grid-2" style="margin-bottom:18px;">
         <div class="panel">
           <h3 style="margin-top:0;">Resumen de NAs por Columna</h3>
@@ -254,6 +264,15 @@
           <div class="table-wrap" style="max-height:240px;">
             <table id="outlier-list-table"></table>
           </div>
+        </div>
+      </div>
+
+      <!-- Comparación Antes vs Después de la Depuración -->
+      <div class="panel" style="margin-bottom:18px;">
+        <h3 style="margin-top:0;">Comparación Antes (Base Cruda) vs. Después (Base Actual)</h3>
+        <p style="font-size:12px; color:var(--muted); margin-top:-4px;">Evidencia cuantitativa del impacto de la depuración, conversión a NAs y tratamiento de outliers (Criterio PI 1.1).</p>
+        <div class="table-wrap" style="max-height:280px;">
+          <table id="before-after-table"></table>
         </div>
       </div>
 
@@ -288,9 +307,15 @@
           <h2>Explorador Global y Segmentado</h2>
           <p>Analiza los registros filtrados arriba (toda la base o las calderas/años que hayas elegido).</p>
         </div>
-        <div style="min-width:240px;">
-          <label class="field-label" for="exp-var" style="margin-top:0;">Variable numérica principal para gráficos</label>
-          <select id="exp-var"></select>
+        <div style="display:flex; gap:10px; align-items:end; flex-wrap:wrap;">
+          <div style="min-width:210px;">
+            <label class="field-label" for="exp-var" style="margin-top:0;">Variable numérica principal</label>
+            <select id="exp-var"></select>
+          </div>
+          <div>
+            <label class="field-label" for="exp-ref-line" style="margin-top:0;">Línea de referencia / meta</label>
+            <input type="number" id="exp-ref-line" placeholder="Ej: 100" step="any" style="width:120px;">
+          </div>
         </div>
       </div>
 
@@ -305,7 +330,15 @@
             </div>
           </div>
 
-          <div class="grid-2" style="margin-bottom:18px;">
+          <div class="panel" style="margin-bottom:18px;">
+        <h3 style="margin-top:0;">Tabla de Frecuencias por Intervalos</h3>
+        <p style="font-size:12px; color:var(--muted); margin-top:-4px;">Distribución agrupada con marca de clase (xᵢ), frecuencia absoluta (fᵢ), relativa (hᵢ %) y acumuladas (Fᵢ, Hᵢ %).</p>
+        <div class="table-wrap" style="max-height:260px;">
+          <table id="freq-table"></table>
+        </div>
+      </div>
+
+      <div class="grid-2" style="margin-bottom:18px;">
             <div class="panel">
               <h3 style="margin-top:0;">Boxplot Comparativo por Equipo</h3>
               <p style="font-size:12px; color:var(--muted); margin-top:-4px;">Muestra mediana, Q1-Q3, bigotes y valores atípicos para la variable elegida.</p>
@@ -430,6 +463,14 @@
         </div>
       </div>
 
+      <div class="panel" style="margin-bottom:18px;">
+        <h3 style="margin-top:0;">Tabla de Frecuencias por Intervalos</h3>
+        <p style="font-size:12px; color:var(--muted); margin-top:-4px;">Distribución agrupada con marca de clase (xᵢ), frecuencia absoluta (fᵢ), relativa (hᵢ %) y acumuladas (Fᵢ, Hᵢ %).</p>
+        <div class="table-wrap" style="max-height:260px;">
+          <table id="freq-table"></table>
+        </div>
+      </div>
+
       <div class="grid-2" style="margin-bottom:18px;">
         <div class="panel">
           <h3 style="margin-top:0;">1. Histograma + Polígono de Frecuencias</h3>
@@ -440,6 +481,14 @@
           <h3 style="margin-top:0;">2. Ojiva (Frecuencia Acumulada Porcentual %)</h3>
           <div class="chart-box"><canvas id="gfx-ogive-chart"></canvas></div>
           <div class="chart-conclusion" id="conc-gfx-ogive"></div>
+        </div>
+      </div>
+
+      <div class="panel" style="margin-bottom:18px;">
+        <h3 style="margin-top:0;">Tabla de Frecuencias por Intervalos</h3>
+        <p style="font-size:12px; color:var(--muted); margin-top:-4px;">Distribución agrupada con marca de clase (xᵢ), frecuencia absoluta (fᵢ), relativa (hᵢ %) y acumuladas (Fᵢ, Hᵢ %).</p>
+        <div class="table-wrap" style="max-height:260px;">
+          <table id="freq-table"></table>
         </div>
       </div>
 
@@ -498,6 +547,24 @@
         <div id="anova-conclusion" class="note-box"></div>
       </div>
 
+      <!-- Ranking de Influencia / Regresión Múltiple -->
+      <div class="panel" style="margin-bottom:18px;">
+        <div style="display:flex; justify-content:space-between; align-items:end; gap:12px; flex-wrap:wrap; margin-bottom:10px;">
+          <div>
+            <h3 style="margin:0;">¿Qué variable tiene mayor influencia sobre una variable objetivo?</h3>
+            <p style="margin:2px 0 0; font-size:12px; color:var(--muted);">Ordena los predictores por correlación (Pearson |r|, Spearman |ρ|), R² individual y Regresión Múltiple (|β| estandarizado).</p>
+          </div>
+          <div style="min-width:220px;">
+            <label class="field-label" for="influence-target" style="margin-top:0;">Variable Objetivo (Y)</label>
+            <select id="influence-target"></select>
+          </div>
+        </div>
+        <div class="table-wrap" style="max-height:260px;">
+          <table id="influence-table"></table>
+        </div>
+        <div class="chart-conclusion" id="conc-influence"></div>
+      </div>
+
       <!-- Correlación y Regresión -->
       <div class="grid-2">
         <div class="panel">
@@ -551,6 +618,14 @@
         <div class="chart-conclusion" id="conc-integral-master"></div>
       </div>
 
+      <div class="panel" style="margin-bottom:18px;">
+        <h3 style="margin-top:0;">Tabla de Frecuencias por Intervalos</h3>
+        <p style="font-size:12px; color:var(--muted); margin-top:-4px;">Distribución agrupada con marca de clase (xᵢ), frecuencia absoluta (fᵢ), relativa (hᵢ %) y acumuladas (Fᵢ, Hᵢ %).</p>
+        <div class="table-wrap" style="max-height:260px;">
+          <table id="freq-table"></table>
+        </div>
+      </div>
+
       <div class="grid-2" style="margin-bottom:18px;">
         <div class="panel">
           <h3 style="margin-top:0;">Estabilidad Operativa Comparada (%CV por Variable Clave)</h3>
@@ -568,5 +643,26 @@
       <div class="grid-3" id="integral-cards"></div>
     </section>
   </main>
+  <!-- Modal de Código Reproducible (Python / R) -->
+  <div class="modal-backdrop" id="code-modal">
+    <div class="modal-card">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px;">
+        <h3 style="margin:0;">Código Reproducible Paso a Paso (Python / R)</h3>
+        <div style="display:flex; gap:8px;">
+          <select id="code-lang" style="width:auto;">
+            <option value="python">Python (pandas + scipy + seaborn)</option>
+            <option value="r">R (tidyverse + moments + ggplot2)</option>
+          </select>
+          <button class="btn btn-sm" id="btn-copy-code">📋 Copiar Código</button>
+          <button class="btn btn-outline btn-sm" id="btn-close-code">✕ Cerrar</button>
+        </div>
+      </div>
+      <p style="font-size:12px; color:var(--muted); margin-top:0;">Generado automáticamente según tus filtros, límites de NAs, regla de outliers e imputación actual (ideal para la segunda hoja PDF de tu examen).</p>
+      <pre class="code-pre" id="code-output"></pre>
+    </div>
+  </div>
+
+  <!-- Hoja oculta para Impresión / PDF en 1 Plana -->
+  <section id="print-report-sheet"></section>
 </body>
 </html>
