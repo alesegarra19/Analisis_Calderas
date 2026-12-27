@@ -408,11 +408,114 @@
       .sort((a, b) => b.finalScore - a.finalScore);
   }
 
+  // Tabla de frecuencias por intervalos (regla de Sturges / raíz cuadrada)
+  function frequencyTable(values) {
+    const valid = values.filter(v => typeof v === "number" && Number.isFinite(v));
+    const n = valid.length;
+    if (n < 2) return [];
+    const min = Math.min(...valid);
+    const max = Math.max(...valid);
+    const k = Math.min(14, Math.max(5, Math.ceil(1 + 3.322 * Math.log10(n))));
+    const span = (max - min) || 1;
+    const width = span / k;
+    const counts = new Array(k).fill(0);
+    valid.forEach(v => {
+      let idx = Math.floor((v - min) / width);
+      if (idx >= k) idx = k - 1;
+      counts[idx]++;
+    });
+    let cum = 0;
+    return counts.map((fi, i) => {
+      const linf = min + i * width;
+      const lsup = linf + width;
+      const xi = (linf + lsup) / 2;
+      cum += fi;
+      return {
+        linf,
+        lsup,
+        xi,
+        fi,
+        hi: (fi / n) * 100,
+        Fi: cum,
+        Hi: (cum / n) * 100
+      };
+    });
+  }
+
+  // Regresión Lineal Múltiple Estandarizada (coeficientes Beta) por eliminación gaussiana
+  function multipleRegressionBeta(rows, targetCol, predictorCols) {
+    const cols = predictorCols.filter(c => c !== targetCol);
+    const validRows = rows.filter(r => {
+      const y = r[targetCol];
+      if (typeof y !== "number" || !Number.isFinite(y)) return false;
+      return cols.every(c => typeof r[c] === "number" && Number.isFinite(r[c]));
+    });
+    const n = validRows.length;
+    const p = cols.length;
+    if (n < p + 3 || p === 0) return null;
+
+    const standardize = col => {
+      const arr = validRows.map(r => r[col]);
+      const mean = arr.reduce((a, b) => a + b, 0) / n;
+      const sd = Math.sqrt(arr.reduce((a, b) => a + (b - mean) ** 2, 0) / (n - 1));
+      return sd > 0 ? arr.map(v => (v - mean) / sd) : arr.map(() => 0);
+    };
+
+    const zy = standardize(targetCol);
+    const zX = cols.map(c => standardize(c));
+
+    // Construir matriz normal (X^T X) de tamaño p x p y vector (X^T y)
+    const A = Array.from({ length: p }, () => new Array(p + 1).fill(0));
+    for (let i = 0; i < p; i++) {
+      for (let j = 0; j < p; j++) {
+        let s = 0;
+        for (let k = 0; k < n; k++) s += zX[i][k] * zX[j][k];
+        A[i][j] = s + (i === j ? 1e-6 : 0); // pequeña regularización ridge numérica
+      }
+      let sy = 0;
+      for (let k = 0; k < n; k++) sy += zX[i][k] * zy[k];
+      A[i][p] = sy;
+    }
+
+    // Eliminación gaussiana con pivoteo parcial
+    for (let i = 0; i < p; i++) {
+      let maxRow = i;
+      for (let r = i + 1; r < p; r++) {
+        if (Math.abs(A[r][i]) > Math.abs(A[maxRow][i])) maxRow = r;
+      }
+      [A[i], A[maxRow]] = [A[maxRow], A[i]];
+      const piv = A[i][i];
+      if (Math.abs(piv) < 1e-12) continue;
+      for (let j = i; j <= p; j++) A[i][j] /= piv;
+      for (let r = 0; r < p; r++) {
+        if (r === i) continue;
+        const factor = A[r][i];
+        for (let j = i; j <= p; j++) A[r][j] -= factor * A[i][j];
+      }
+    }
+
+    const betas = {};
+    cols.forEach((c, i) => { betas[c] = A[i][p]; });
+
+    // R² múltiple
+    let ssTot = 0, ssRes = 0;
+    for (let k = 0; k < n; k++) {
+      let yHat = 0;
+      for (let i = 0; i < p; i++) yHat += A[i][p] * zX[i][k];
+      ssTot += zy[k] ** 2;
+      ssRes += (zy[k] - yHat) ** 2;
+    }
+    const r2 = ssTot > 0 ? Math.max(0, 1 - ssRes / ssTot) : 0;
+    return { n, r2, betas };
+  }
+
   global.StatsEngine = {
     descriptiveStats,
     oneWayAnova,
     kruskalWallis,
     pearsonAndRegression,
-    rankEntities
+    rankEntities,
+    frequencyTable,
+    multipleRegressionBeta
   };
 })(window);
